@@ -2,6 +2,7 @@
   "name": "survival-demo",
   "private": true,
   "scripts": {
+    "test": "esbuild tests/game.test.ts --bundle --platform=node --outfile=node_modules/.cache/campus.test.cjs && node node_modules/.cache/campus.test.cjs",
     "build": "tsc --noEmit && npm run bundle -- --minify",
     "bundle": "esbuild main.ts --bundle --target=es2020 --loader:.webp=dataurl --loader:.wav=dataurl --loader:.woff2=dataurl --loader:.txt=text --outfile=game.js",
     "dev": "npm run bundle -- --watch"

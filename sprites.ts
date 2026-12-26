@@ -1,4 +1,5 @@
-import { Texture, Sprite, Container, Graphics } from 'pixi.js'
+import { Texture } from 'pixi.js'
+import { heroes, type Hero } from './content'
 import portrait from './assets/scholar.webp'
 
 // 小图案按整数像素绘制，战斗和选角共用同一套素材。
@@ -113,85 +114,173 @@ const hood = pixel(
   },
 )
 
-const sheet = { slime, gem, orb, hood }
-const textures = new Map<string, Texture>()
-export type Hero = 'scholar' | 'ranger'
-
+const ace = pixel(
+  [
+    '......kkkkkkkkkk.....',
+    '.....kbbbwwbbbbkk....',
+    '....kbbbwwbbbbbbkk...',
+    '...kkbbkkkkkkkkkkk...',
+    '..krrrrrrrrrrrrrrrk..',
+    '..kwwwwwwwwwwwwwwwk..',
+    '..kbbbssppppsssbbbk..',
+    '..kbbpppppppppppbbk..',
+    '..kbsppkkppppkkpsbk..',
+    '.ksbpppkppppppkppbsk.',
+    '.kssppppppsspppppssk.',
+    '..kksspppkwwkppsskk..',
+    '....kksspppppsskk....',
+    '....krwwssssswwrk....',
+    '...kprrrwwwwwrrrpk...',
+    '..ksprrrrrrrrrrrpsk..',
+    '..ksprrrwwrrwwrrpsk..',
+    '..ksprrrrrrrrrrrpsk..',
+    '..ksskrrrrrrrrrkssk..',
+    '...kpkwwwwwwwwwkpk...',
+    '....krrrrrrrrrrrk....',
+    '....krrrkkkrrrrrk....',
+    '....kwwwk.kwwwwwk....',
+    '....kpssk..ksspk.....',
+    '....krrrk..krrrk.....',
+    '...kwwwwk..kwwwwk....',
+    '..kkkkkkk..kkkkkkk...',
+  ],
+  { k: '#110e2a', b: '#352239', p: '#ffbf7c', s: '#df7754', r: '#f84738', w: '#fff5cd' },
+)
+function teacher(n: number) {
+  return pixel(
+    [
+      '.......kkkkkkkkk......',
+      '.....kkhhwhhhhhhk.....',
+      '....khhwhhhhhhhhhk....',
+      '....khhhhhhhhhhhhhk...',
+      '....khhppppppppphhk...',
+      '....khppppppppppphk...',
+      '...kshpkkkpppkkkphsk..',
+      '...kspkwwwkkkwwwkpsk..',
+      '...kspkwkkkpkwkkkpsk..',
+      '....kpppppssspppppk...',
+      '....kssppkkkpppssk....',
+      '.....kssssssssssk.....',
+      '....kkcwwsssswwckk....',
+      '...kcccdwwrrwwdccck...',
+      '..kcccccdwrrwdccccck..',
+      '..kcckccdwrrwdckccck..',
+      '..kwskcccdrrdcckswwk..',
+      '..kpskcccdrrdcckppsk..',
+      '..kpskccccddcccksssk..',
+      '...kkkccccddccckkkk...',
+      '.....kkkkggkkkkk......',
+      '.....kdddddddddk......',
+      '.....kdddk.kdddk......',
+      '.....kdddk.kdddk......',
+      '....khhhhk.khhhhk.....',
+      '....kkkkkk.kkkkkk.....',
+    ],
+    {
+      k: '#0b0f25',
+      h: ['#754443', '#242742', '#53294c'][n],
+      s: '#d87a51',
+      p: '#ffc488',
+      w: '#fffcde',
+      d: '#213059',
+      g: '#ffe169',
+      c: ['#2980ea', '#8050cf', '#d32a41'][n],
+      r: '#ffbc38',
+    },
+  )
+}
+const sheet: Record<string, HTMLCanvasElement | HTMLImageElement> = { slime, gem, orb, hood, ace }
+export const portraits: Record<string, string> = {}
+function canvas(width: number, height = width) {
+  const c = document.createElement('canvas')
+  c.width = width
+  c.height = height
+  return c
+}
+export async function imageFile(src: string) {
+  const img = new Image()
+  img.src = src
+  await img.decode()
+  return img
+}
+function mob(i: number) {
+  const c = canvas(42, 34),
+    ctx = c.getContext('2d')!
+  ctx.filter = 'hue-rotate(' + [0, 34, 255, 112, 305, 174, 202, 17][i] + 'deg)'
+  ctx.drawImage(slime, 9, 11)
+  ctx.filter = 'none'
+  const block = (x: number, y: number, w: number, h: number, color: string) => {
+    ctx.fillStyle = color
+    ctx.fillRect(x, y, w, h)
+  }
+  if (i === 1) {
+    for (const x of [1, 30]) {
+      block(x, 11, 11, 5, '#fbedd3')
+      block(x + 2, 16, 7, 3, '#9edde6')
+    }
+  } else if (i === 2 || i === 7) {
+    block(10, 9, 22, 6, '#25334c')
+    block(14, 6, 14, 4, '#8299bc')
+    block(11, 10, 20, 3, '#c5ebf9')
+    block(20, 7, 3, 8, '#ffcc41')
+  } else if (i === 3 || i === 6) {
+    block(7, 10, 28, 4, '#221536')
+    block(11, 7, 20, 4, '#533088')
+    block(14, 2, 11, 6, '#332169')
+    block(18, 6, 5, 4, i === 6 ? '#ff72ee' : '#63ff9d')
+    if (i === 6) {
+      block(33, 12, 2, 16, '#ee9845')
+      block(31, 8, 6, 6, '#c388ff')
+      block(32, 9, 2, 2, '#fff')
+    }
+  } else if (i === 4) {
+    block(18, 6, 6, 6, '#281736')
+    block(20, 3, 5, 4, '#ffa628')
+    block(23, 1, 4, 4, '#ffffb8')
+  } else if (i === 5) {
+    block(17, 10, 9, 3, '#332554')
+    block(20, 7, 3, 9, '#332554')
+    block(21, 8, 1, 7, '#b5fdfb')
+  }
+  return c
+}
+export const textures = new Map<string, Texture>()
 export async function loadArt() {
-  const scholar = document.querySelector<HTMLImageElement>('#scholar')!
-  scholar.src = portrait
-  document.querySelector<HTMLImageElement>('#ranger')!.src = hood.toDataURL()
-  await scholar.decode()
-  for (const [name, source] of Object.entries({ ...sheet, scholar })) {
-    const texture = Texture.from(source)
-    texture.source.scaleMode = 'nearest'
-    textures.set(name, texture)
+  for (let i = 0; i < 11; i++) sheet['m' + i] = i >= 8 ? teacher(i - 8) : mob(i)
+  for (const h of heroes) {
+    const src =
+      h.portrait ?? (h.art === 'scholar' ? portrait : (sheet[h.art] as HTMLCanvasElement).toDataURL())
+    portraits[h.id] = src
+    sheet[h.id] = await imageFile(src)
+  }
+  for (const [name, source] of Object.entries(sheet)) {
+    const t = Texture.from(source)
+    t.source.scaleMode = 'nearest'
+    textures.set(name, t)
   }
   const field = document.getElementById('decor')!
   const spots = [
     [8, 41],
-    [19, 75],
+    [17, 75],
     [81, 65],
     [91, 39],
     [32, 90],
     [66, 86],
-    [15, 54],
+    [12, 54],
     [89, 80],
     [6, 71],
     [75, 30],
     [23, 35],
   ]
   spots.forEach(([x, y], i) => {
-    const img = document.createElement('img')
+    const img = new Image()
     img.src = (i < 5 ? slime : gem).toDataURL()
     img.className = i < 5 ? 'mob' : 'gem'
     img.style.cssText = 'left:' + x + '%;top:' + y + '%;animation-delay:-' + i * 0.4 + 's'
     field.append(img)
   })
 }
-
-function sprite(key: string, height: number) {
-  const s = new Sprite(textures.get(key)!)
-  s.anchor.set(0.5)
-  s.scale.set(height / s.texture.height)
-  return s
-}
-
-function shadow(w: number) {
-  return new Graphics()
-    .rect(-w + 4, -5, 2 * w - 8, 10)
-    .rect(-w, -3, 2 * w, 6)
-    .fill({ color: 0x061126, alpha: 0.63 })
-}
-
-export function drawPlayer(hero: Hero) {
-  const root = new Container()
-  const shade = root.addChild(shadow(22))
-  shade.y = 28
-  const art = root.addChild(sprite(hero === 'scholar' ? 'scholar' : 'hood', hero === 'scholar' ? 80 : 65))
-  art.anchor.set(hero === 'scholar' ? 0.483 : 0.65, 0.97)
-  art.y = 30
-  return { root, art }
-}
-
-export function drawEnemy() {
-  const root = new Container()
-  root.addChild(shadow(17)).y = 12
-  const art = root.addChild(sprite('slime', 26))
-  return { root, art }
-}
-
-export function drawGem() {
-  return sprite('gem', 18)
-}
-
-export function drawBullet() {
-  const b = new Container()
-  b.addChild(new Graphics().rect(-28, -1, 22, 2).rect(-19, -4, 16, 1).rect(-19, 3, 16, 1).fill(0xffaa27))
-  b.addChild(sprite('orb', 8))
-  return b
-}
-
+export const heroHeight = (h: Hero) => (h.art === 'scholar' ? 80 : 66)
 // 两条阶梯状的像素波前共用纹理，只缩放攻击范围。
 export function waveTexture(gold: boolean) {
   const name = gold ? 'gold' : 'blue'

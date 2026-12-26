@@ -44,3 +44,33 @@ export function woof(gold: boolean) {
   source.connect(gain).connect(context.destination)
   source.start()
 }
+// 短促的合成音效和狗叫共用静音开关。
+export function playSound(name: import('./game').Sound) {
+  if (name === 'gold' || name === 'bark') {
+    woof(name === 'gold')
+    return
+  }
+  if (!context || muted) return
+  const ctx = context,
+    now = ctx.currentTime
+  const [from, to, length] = {
+    dash: [720, 90, 0.1],
+    cast: [210, 1110, 0.32],
+    level: [540, 1250, 0.24],
+    throw: [330, 108, 0.055],
+    coin: [900, 1520, 0.09],
+    bell: [1180, 1175, 0.85],
+    alarm: [310, 120, 0.36],
+    hit: [118, 35, 0.16],
+  }[name]
+  const source = ctx.createOscillator(),
+    gain = ctx.createGain()
+  source.type = name === 'bell' || name === 'coin' ? 'sine' : 'triangle'
+  source.frequency.setValueAtTime(from, now)
+  source.frequency.exponentialRampToValueAtTime(to, now + length)
+  gain.gain.setValueAtTime(name === 'throw' ? 0.035 : 0.12, now)
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + length)
+  source.connect(gain).connect(ctx.destination)
+  source.start()
+  source.stop(now + length)
+}

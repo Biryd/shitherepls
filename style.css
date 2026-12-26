@@ -39,7 +39,7 @@ main {
   background: #284472 var(--court) center / 100% 100% no-repeat;
 }
 @media (max-aspect-ratio: 3/2) { main { background-size: cover } }
-canvas { position: absolute; inset: 0; display: block }
+
 #lobby {
   position: absolute; inset: 0;
   display: grid; place-items: center; overflow: auto;
@@ -183,7 +183,7 @@ dialog::backdrop { background:#020e25ad }
 h2 { font-size:30px; color:#ffe285; margin:0 0 18px; font-weight:400; text-shadow:2px 3px #060e22 }
 .eyebrow { color:var(--mint); margin-bottom:4px }
 dialog button { width:100%; padding:12px; border:3px solid #496194; background:#223a61; gap:10px; text-align:left; font-size:22px }
-button + button { margin-top:10px }
+dialog button + button { margin-top:10px }
 .roster button {margin:0}
 dialog button:hover,dialog button:focus-visible { border-color:var(--gold); outline:none }
 dialog .primary { color:#35241c; border-color:#132037 }
@@ -222,3 +222,180 @@ dialog .primary { color:#35241c; border-color:#132037 }
   h2 {margin-bottom:8px;font-size:24px}
 }
 @media (prefers-reduced-motion:reduce) { *,*::after {animation:none!important} }
+/* 校园版菜单 */
+.in-lobby #arena > * {display:none!important}
+.coin {display:inline-block; width:.78em;height:.84em;border:2px solid #ffffa3; background:#ffac25;box-shadow:2px 2px #a55422,inset 3px 0 #ffe852;transform:none;clip-path:polygon(20% 0,80% 0,80% 13%,100% 13%,100% 87%,80% 87%,80% 100%,20% 100%,20% 87%,0 87%,0 13%,20% 13%)}
+#toolbar {display:flex;gap:9px;position:absolute;top:14px;left:16px;z-index:1}
+#toolbar button,.setup button,#minimap,#inventory,#use,#actions button{background:#091830e8;clip-path:var(--corner);border:2px solid #779ac6;gap:8px;padding:0 14px;min-height:40px;font-size:18px;color:#ebf2ff;box-shadow:inset 0 -4px #040d25}
+#toolbar button+button,.setup button+button,#actions button+button{margin:0}
+#growth,#bank,#cash,.score b{color:#ffdb68}
+#toolbar button:hover,.setup button:hover,#inventory:hover,#minimap:hover{border-color:var(--gold)}
+#lobby{padding:56px 0 8px;align-items:safe center}
+#lobby .menu{--cw:min(28vw,31vh,246px);padding:6px 0;width:min(98vw,880px)}
+h1{font-size:min(14vw,10.1vh,88px)}
+.subtitle{margin:2.8vh 0 2vh}
+.roster{gap:min(2.3vw,23px)}
+.hero{height:calc(var(--cw)*1.25)}
+.hero:nth-child(3n){--accent:#ff7e69}
+.hero:nth-child(3n) .portrait{background:radial-gradient(ellipse at 50% 72%,#b76052,#572a4d 70%,#301831)}
+.hero.locked img{filter:brightness(.59) saturate(.56)}
+.hero.locked .portrait::after{box-shadow:0 0 0 2px #bc92a8}
+.price{position:absolute;top:6%;right:8%;font-size:16px;background:#0c1828cc;color:#ffda73;padding:2px 5px;z-index:2}
+.hero .weapon{font-size:clamp(12px,calc(var(--cw)*.08),19px)}
+.hero strong{font-size:clamp(16px,calc(var(--cw)*.13),30px)}
+#scholar{height:91%}
+#hooper{height:81%}
+.setup{display:flex;gap:10px;margin-top:2.6vh}
+.setup button{font-size:18px;min-height:38px}
+#start{margin-top:1.8vh;width:min(76vw,355px);height:clamp(48px,8vh,68px)}
+#start span{white-space:nowrap}
+.key-guide{margin-top:1.4vh}
+#hud{gap:1.8vw;font-size:clamp(19px,min(2.4vw,3.6vh),31px)}
+#hud progress{width:min(12vw,230px)}
+.score b{font:700 .85em sans-serif}
+#pause{font-family:Arial;font-weight:900}
+#arena{isolation:isolate;overflow:hidden}
+#arena>canvas{position:absolute;inset:0;display:block}
+#paint{pointer-events:none;z-index:1}
+#arena>button,#mission,#boss,#actions{position:absolute;z-index:2}
+#mission{top:12px;left:13px;text-shadow:1px 2px #061232;pointer-events:none;font-size:16px;color:#fff3c3}
+#mission div:not(:empty),#notice {padding:6px 10px;background:#081332ce;clip-path:var(--corner);width:max-content}
+#event {margin-top:5px;color:#68ffdc}
+#boss {width:34%;left:33%;top:9px;text-align:center;color:#ffdd9b;text-shadow:2px 2px #000;font-size:18px;pointer-events:none}
+#boss progress{display:block;width:100%;height:14px;border:2px solid #182641}
+#boss progress::-webkit-progress-value{background:#ff4261}
+#boss progress::-moz-progress-bar{background:#ff4261}
+#minimap{top:10px;right:12px;display:block;padding:3px;width:145px}
+#minimap canvas{width:100%;height:auto;display:block}
+#minimap small{display:block;font-size:14px;margin:3px 0;color:#b2ceee}
+#inventory,#actions{bottom:max(15px,env(safe-area-inset-bottom))}
+#inventory{left:12px;max-width:40%;font-size:16px;white-space:nowrap;overflow:hidden}
+#actions{right:15px;display:flex;align-items:end;gap:10px}
+#actions button{min-width:86px;height:69px;flex-direction:column;padding:5px 10px 9px;gap:3px;touch-action:none;border-color:#80dcff;box-shadow:inset 0 -5px #18375e;position:relative}
+#actions kbd{padding:0 4px;font-size:15px;border-width:1px;color:#cceaff}
+#actions #active{min-width:107px;color:#ffdf85;border-color:#fcd66e;box-shadow:inset 0 -5px #604025}
+#actions button::before{content:'';position:absolute;inset:auto 0 0;height:var(--cool,0%);background:#839dc33b;z-index:-1}
+#actions button.cool span{color:#bccde8}
+#use{left:50%;transform:translateX(-50%);bottom:20%;border-color:var(--gold);color:var(--gold)}
+#notice{position:absolute;pointer-events:none;top:16%;left:50%;transform:translateX(-50%);font-size:18px;max-width:70%;color:var(--gold);text-align:center;z-index:2}
+#hint{bottom:13%;z-index:2}
+#talk,#woof{z-index:3}
+#panel{width:min(94vw,510px);max-height:90dvh;padding:20px 22px;overflow:auto;overscroll-behavior:contain;scrollbar-color:#55729c #122041}
+#panel.wide{width:min(94vw,690px)}
+#panel .eyebrow{font-size:17px}
+#panel h2{margin:4px 0 16px}
+#content{text-align:left;font-size:18px;color:#e6efff}
+#content p{margin:8px 0 13px;line-height:1.5}
+#content b{color:#ffdd87;font-weight:400}
+#content .row{padding:8px 4px;border-bottom:2px solid #233957;line-height:1.35;display:flex;align-items:center;justify-content:space-between;gap:10px}
+#content .row small{font-size:16px;color:#a4bde1}
+#content .row span+span{color:#7df5d1}
+#content .row button{width:auto;min-width:84px;padding:6px 10px;font-size:17px;color:#ffe497;white-space:nowrap}
+#content .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;text-align:center}
+#content .stats div{padding:9px 0;background:#0b182f;color:#8ceee8}
+#content .tabs{display:flex;gap:4px;margin:6px 0 12px}
+#content .tabs button{padding:7px 0;font-size:16px;margin:0}
+#content .tabs .picked{border-color:var(--gold);color:var(--gold)}
+#content canvas{width:min(100%,470px);margin:auto;display:block;border:3px solid #5781ac}
+#content .places{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:8px 0 12px}
+#content .places button{margin:0;padding:6px;display:block;text-align:center;font-size:18px}
+#content .places small{font-size:13px;display:block;color:#bfcae9;margin-top:4px}
+#panel button{line-height:1.15}
+#panel button:disabled{cursor:default;opacity:.57}
+#panel #options button{padding:10px;gap:12px;font-size:21px}
+#panel #options kbd{min-width:51px;text-align:center;font-size:16px}
+#options .rare{border-color:#c99af1}
+#options button:hover:not(:disabled),#options button:focus-visible{border-color:var(--gold)}
+#options button small{line-height:1.3}
+#footer{display:flex;gap:8px;flex-wrap:wrap}
+#footer button{flex:1 1 105px;padding:10px 6px;font-size:18px;margin:12px 0 0;white-space:nowrap}
+#footer button.primary{flex-basis:100%;font-size:23px}
+#panel .row button:disabled,#panel #footer button:disabled{opacity:.72}
+@media(max-width:900px){
+ #hud {gap:9px;font-size:18px}
+ #hud progress {width:100%}
+ #minimap{width:104px}
+ #mission{font-size:14px}
+ #inventory{font-size:14px}
+ #actions button{min-width:75px;height:54px;font-size:16px}
+ #actions #active{min-width:88px}
+ #hint{bottom:16%}
+}
+@media(max-width:640px){
+ #lobby .menu{--cw:min(31vw,24vh);padding:10px 0}
+ .hero{height:calc(var(--cw)*1.43);padding:6px 6px 13px}
+ .hero .number{font-size:13px}
+ .hero .weapon{font-size:13px}
+ .hero .weapon .note{display:none}
+ .hero .portrait{margin-bottom:7px}
+ .hero[aria-pressed=true]::after{width:20px}
+ .hero strong{font-size:18px}
+ .price{font-size:13px}
+ .roster{gap:1vw}
+ #toolbar{left:9px;top:13px;gap:4px}
+ #toolbar button{font-size:16px;padding:0 9px;gap:4px}
+ .setup{margin-top:26px;gap:5px}
+ .setup button{font-size:16px;padding:0 10px}
+ #start{margin-top:14px}
+ #hud{font-size:16px;gap:6px;padding-left:6px;padding-right:39px}
+ #hud div{gap:2px}
+ #hud #time{font-size:20px;left:46%}
+ #hud #pause{font-size:17px;width:26px}
+ #hud .score b{display:none}
+ #hud .score{color:#ffad9e}
+ #minimap{width:87px;top:6px;right:6px}
+ #mission{left:6px;top:6px;font-size:13px}
+ #boss{top:83px;left:15%;width:70%;font-size:16px}
+ #notice{top:22%;font-size:15px}
+ #inventory{max-width:36%;left:6px;padding:0 6px}
+ #actions{right:6px;gap:6px}
+ #actions kbd{display:none}
+ #actions button{height:61px}
+ #panel{padding:13px}
+ #content,#content .row small{font-size:15px}
+ #content .places button{padding:5px 1px;font-size:16px}
+ #content .places small{font-size:12px}
+ #content .tabs button{font-size:14px}
+ #panel #options button{font-size:18px}
+ #panel #options small{font-size:15px}
+ #hint::before{content:"按住屏幕移动 · 靠近晶石升级"}
+ #hint span,.key-guide{display:none}
+}
+@media(max-height:560px){
+ #lobby{padding:4px}
+ #lobby .menu{--cw:min(25vw,38vh)}
+ #toolbar{flex-direction:column;left:7px;top:8px;gap:3px}
+ #toolbar button{font-size:14px;padding:0 6px}
+ #start{height:42px;margin-top:6px;width:238px}
+ .setup{margin-top:9px}
+ .setup button{min-height:31px;font-size:15px}
+ h1{font-size:10vh;margin-bottom:3.3vh}
+ #panel{padding:9px 14px}
+ #panel #options button{padding:5px;font-size:17px}
+ #panel #options small{font-size:14px}
+ #panel h2{margin:2px 0 6px}
+ #minimap{width:75px}
+ #minimap small{display:none}
+ #mission{font-size:13px}
+ #notice{top:22%;font-size:14px}
+ #actions kbd{display:none}
+ #hint{font-size:14px;bottom:25%}
+}
+@media(max-width:380px){
+ #hud{font-size:14px;gap:4px}
+ #toolbar button{font-size:14px}
+ .hero strong{font-size:16px}
+}
+.roster.extended {max-width:98vw; overflow-x:auto; scrollbar-width:thin; scrollbar-color:#ffda79 #09172d; padding-bottom:8px; scroll-snap-type:x proximity}
+.extended .hero {flex-shrink:0;scroll-snap-align:center}
+.hero.locked[aria-pressed=true] .price {right:50%;transform:translateX(50%)}
+@media(max-height:560px) and (max-width:700px) {
+  #toolbar {position:static;flex-direction:row;gap:6px}
+  #toolbar button {min-height:32px}
+  #lobby {padding-top:10px}
+  #lobby .menu {--cw:min(24vw,33vh)}
+}
+@media(max-width:480px){
+  #hud #time{left:45%;font-size:18px}
+  #hud .money{font-size:14px}
+}

@@ -1,0 +1,4 @@
+interface:
+  display_name: "活到下课 · 角色工坊"
+  short_description: "根据玩家的设定制作像素校园角色，接入武器、天赋、语录和成长系统"
+  default_prompt: "请用 $campus-hero 把我描述的人物做成《活到下课》的可玩角色，并在本地试玩。"

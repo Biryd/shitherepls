@@ -1,149 +1,210 @@
 import { Application } from 'pixi.js'
-import { Game, type Input } from './game'
-import { loadArt, type Hero } from './sprites'
-import { unlockAudio } from './audio'
+import { loadArt } from './sprites'
+import { loadMap } from './field'
+import { Game } from './game'
+import { readProfile, save } from './progress'
+import { playSound, unlockAudio } from './audio'
+import { Scene, el } from './scene'
+import { Menus, panel, close, display } from './ui'
 import court from './assets/court.webp'
 import fontUrl from './assets/court-pixel.woff2'
 import fontLicense from './assets/font-license.txt'
 
-const byId = (id: string) => document.getElementById(id)!
-const arena = byId('arena')
-const lobby = byId('lobby')
-const start = byId('start') as HTMLButtonElement
-const cards = [...lobby.querySelectorAll<HTMLButtonElement>('.hero')]
-const pause = byId('paused') as HTMLDialogElement
-const over = byId('over') as HTMLDialogElement
-const upgrade = byId('upgrade') as HTMLDialogElement
-const input: Input = { keys: new Set(), pointer: null }
+const arena = el('arena')
+const lobby = el('lobby')
+const start = el('start') as HTMLButtonElement
+const keys = new Set<string>()
+let pointer: { id: number; x: number; y: number } | undefined
 const app = new Application()
-let selected: Hero = 'scholar'
+const profile = readProfile()
 let game: Game | undefined
-
-function select(role: Hero) {
-  selected = role
-  cards.forEach((card) => card.setAttribute('aria-pressed', String(card.dataset.id === role)))
+let scene: Scene
+let menus: Menus
+function release() {
+  keys.clear()
+  pointer = undefined
 }
-
-function releaseInput() {
-  input.pointer = null
-  input.keys.clear()
+function move() {
+  const key = (a: string, b: string) => Number(keys.has(a) || keys.has(b))
+  const x = key('KeyD', 'ArrowRight') - key('KeyA', 'ArrowLeft'),
+    y = key('KeyS', 'ArrowDown') - key('KeyW', 'ArrowUp')
+  if (x || y || !pointer) return { x, y }
+  const target = scene.offset(pointer.x, pointer.y)
+  return Math.hypot(target.x, target.y) < 12 ? { x: 0, y: 0 } : target
 }
-
-function reset() {
-  releaseInput()
-  for (const dialog of [pause, upgrade, over]) if (dialog.open) dialog.close()
-  game?.destroy()
+function home() {
+  release()
+  close()
   game = undefined
-}
-
-function showLobby() {
-  reset()
+  scene.reset()
   document.body.classList.add('in-lobby')
   lobby.hidden = false
+  menus.roster()
   app.resize()
 }
-
 function play() {
-  if (start.disabled) return
+  if (start.disabled || menus.locked) return
   unlockAudio()
-  reset()
+  release()
+  close()
+  profile.favorite = menus.hero.id
+  save(profile)
+  game = new Game(profile, menus.hero.id, menus.campus, menus.hard)
   lobby.hidden = true
   document.body.classList.remove('in-lobby')
   app.resize()
-  game = new Game(selected, app.stage)
+  scene.resize(arena.clientWidth, arena.clientHeight)
+  scene.draw(game)
+  display(game)
 }
-
-function togglePause() {
-  if (!game || upgrade.open || over.open) return
-  releaseInput()
-  if (pause.open) pause.close()
-  else pause.showModal()
+function end(g: Game) {
+  save(profile)
+  release()
+  menus.end(g)
 }
-
-function handleKey(e: KeyboardEvent) {
-  if (e.metaKey || e.altKey || e.ctrlKey) return
-  if (e.key.startsWith('Arrow')) e.preventDefault()
-  if (e.repeat) return
-  if (e.code === 'Escape' || e.code === 'KeyP') {
-    e.preventDefault()
-    togglePause()
-    return
+function pause() {
+  if (game && !panel.open && !game.result) {
+    release()
+    menus.pause(game)
   }
+}
+function onKey(e: KeyboardEvent) {
+  if (e.altKey || e.metaKey || e.ctrlKey) return
+  if (menus.key(e)) return
+  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault()
+  if (e.repeat) return
   if (!game) {
-    if (e.key === '1' || e.code === 'ArrowLeft' || e.code === 'KeyA') select('scholar')
-    if (e.key === '2' || e.code === 'ArrowRight' || e.code === 'KeyD') select('ranger')
-    if (e.code === 'Enter' && document.activeElement !== byId('audio')) {
+    if (e.code === 'ArrowLeft' || e.code === 'KeyA') menus.select(menus.index - 1)
+    if (e.code === 'ArrowRight' || e.code === 'KeyD') menus.select(menus.index + 1)
+    if (/^[1-9]$/.test(e.key) && Number(e.key) <= el('roster').children.length)
+      menus.select(Number(e.key) - 1)
+    if (
+      e.code === 'Enter' &&
+      (!document.activeElement?.matches('button') || document.activeElement?.matches('.hero,#start'))
+    ) {
       e.preventDefault()
-      play()
+      menus.launch()
     }
     return
   }
-  if (upgrade.open) {
-    if (['1', '2', '3'].includes(e.key))
-      byId('options').querySelectorAll('button')[Number(e.key) - 1]?.click()
-    return
+  switch (e.code) {
+    case 'Escape':
+    case 'KeyP':
+      pause()
+      return
+    case 'KeyM':
+      menus.map(game)
+      return
+    case 'KeyI':
+      menus.bag(game)
+      return
+    case 'Space':
+    case 'ShiftLeft':
+    case 'ShiftRight':
+      game.dash(move())
+      return
+    case 'KeyQ':
+      game.activate()
+      return
+    case 'KeyE':
+      game.interact()
+      if (game.menu) menus.follow(game)
+      return
+    default:
+      keys.add(e.code)
   }
-  if (over.open || pause.open) return
-  input.keys.add(e.code)
 }
 
 async function main() {
-  const sheet = new FontFace('GamePixel', 'url("' + fontUrl + '")')
-  document.fonts.add(sheet)
-  const notice = document.createElement('script')
-  notice.type = 'text/plain'
-  notice.id = 'font-license'
-  notice.textContent = fontLicense
-  document.head.append(notice)
+  const font = new FontFace('GamePixel', 'url("' + fontUrl + '")')
+  document.fonts.add(font)
+  const license = document.createElement('script')
+  license.type = 'text/plain'
+  license.id = 'font-license'
+  license.textContent = fontLicense
+  document.head.append(license)
   arena.style.setProperty('--court', 'url("' + court + '")')
   await Promise.all([
-    sheet.load().catch(() => {}),
+    font.load().catch(() => {}),
     loadArt(),
+    loadMap(),
     app.init({ resizeTo: arena, backgroundAlpha: 0, antialias: false, roundPixels: true }),
   ])
   arena.append(app.canvas)
-  app.renderer.on('resize', () => game?.resize())
+  scene = new Scene(app.stage)
+  scene.reset()
+  menus = new Menus(profile, play, home, end)
   start.disabled = false
-  cards.forEach((card) => {
-    card.onclick = () => select(card.dataset.id as Hero)
-    card.onfocus = () => select(card.dataset.id as Hero)
-  })
-  start.onclick = byId('retry').onclick = play
-  byId('change').onclick = byId('restart-menu').onclick = showLobby
-  byId('pause').onclick = byId('resume').onclick = togglePause
-  for (const dialog of [pause, over, upgrade]) dialog.oncancel = (e) => e.preventDefault()
-  window.addEventListener('keydown', handleKey)
-  window.addEventListener('keyup', (e) => input.keys.delete(e.code))
-  window.addEventListener('blur', releaseInput)
+  app.renderer.on('resize', () => scene.resize(arena.clientWidth, arena.clientHeight))
+  window.addEventListener('keydown', onKey)
+  window.addEventListener('keyup', (e) => keys.delete(e.code))
+  window.addEventListener('blur', release)
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && game && !pause.open) togglePause()
+    if (document.hidden) pause()
   })
-
-  let pointerId: number | undefined
+  const click = (id: string, act: (g: Game) => void) => {
+    const run = () => {
+      if (!game || panel.open) return
+      act(game)
+      if (game.menu || game.result) menus.follow(game)
+      el(id).blur()
+    }
+    el(id).onclick = run
+    // 第二根手指通常没有 click。技能直接响应按下，冷却会挡住合成的重复点击。
+    if (id === 'dash' || id === 'active')
+      el(id).onpointerdown = (e) => {
+        if (e.pointerType === 'touch') {
+          e.preventDefault()
+          run()
+        }
+      }
+  }
+  click('pause', () => pause())
+  click('minimap', (g) => menus.map(g))
+  click('inventory', (g) => menus.bag(g))
+  click('use', (g) => g.interact())
+  click('dash', (g) => g.dash(move()))
+  click('active', (g) => g.activate())
   function track(e: PointerEvent) {
     const box = app.canvas.getBoundingClientRect()
-    input.pointer = { x: e.clientX - box.left, y: e.clientY - box.top }
+    pointer = { id: e.pointerId, x: e.clientX - box.left, y: e.clientY - box.top }
   }
   app.canvas.onpointerdown = (e) => {
-    if (!game || !e.isPrimary) return
+    if (!game || panel.open || pointer || e.button !== 0) return
     app.canvas.setPointerCapture(e.pointerId)
-    pointerId = e.pointerId
     track(e)
   }
   app.canvas.onpointermove = (e) => {
-    if (input.pointer && e.pointerId === pointerId) track(e)
+    if (pointer?.id === e.pointerId) track(e)
   }
-  app.canvas.onlostpointercapture = () => {
-    input.pointer = null
+  app.canvas.onlostpointercapture = (e) => {
+    if (pointer?.id === e.pointerId) pointer = undefined
   }
   app.ticker.add((ticker) => {
-    if (!game || over.open || pause.open || upgrade.open) return
-    game.tick(input, Math.min(0.05, ticker.deltaMS / 1000))
-    if (upgrade.open || over.open) releaseInput()
+    if (!game) return
+    if (panel.open) {
+      release()
+      return
+    }
+    const g = game
+    let left = Math.min(0.12, ticker.deltaMS / 1000)
+    const input = move()
+    while (left > 0.00001 && !g.result && !g.menu) {
+      const dt = Math.min(0.03334, left)
+      g.tick(input, dt)
+      left -= dt
+    }
+    for (const name of new Set(g.sound)) playSound(name)
+    g.sound.length = 0
+    scene.draw(g)
+    display(g)
+    if (g.result || g.menu) {
+      release()
+      menus.follow(g)
+    }
   })
 }
-
-main().catch((error) => {
-  console.error(error)
+main().catch((e) => {
+  console.error(e)
   start.textContent = '加载失败，请刷新'
 })

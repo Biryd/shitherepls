@@ -1,449 +1,1168 @@
-import { Container, Graphics, Sprite } from 'pixi.js'
-import { drawBullet, drawEnemy, drawGem, drawPlayer, waveTexture, type Hero } from './sprites'
-import { Abilities, lines } from './abilities'
-import { woof } from './audio'
+import { Build, opt, type Option } from './abilities'
+import {
+  angle,
+  bounds,
+  campuses,
+  clamp,
+  clock,
+  dist,
+  enemyNames,
+  heroById,
+  keys,
+  pick,
+  places,
+  TAU,
+  type Point,
+  type Weapon,
+} from './content'
+import { settle, type Profile } from './progress'
 
-const byId = (id: string) => document.getElementById(id)!
-const arena = byId('arena')
-const talk = byId('talk')
-const bark = byId('woof')
-const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n))
-const distance = (a: Container, b: Container) => Math.hypot(a.x - b.x, a.y - b.y)
-const clock = (n: number) => String(Math.floor(n)).padStart(2, '0')
-const remove = (item: Container) => item.destroy({ children: true })
-const barkDuration = 0.4
-
-type Enemy = ReturnType<typeof drawEnemy> & {
+export type Move = { x: number; y: number }
+export type Enemy = Point & {
+  id: number
+  kind: number
   hp: number
+  max: number
   speed: number
+  r: number
   phase: number
+  cd: number
+  stun: number
+  hurt: number
   vx: number
   vy: number
-  stun: number
-  flash: number
+  dir: number
+  charge: number
+  elite: boolean
+  boss: boolean
+  slow: number
+  marked: number
+  second: boolean
 }
-type Pulse = {
-  ring: Sprite
+export type Shot = Point & {
+  type: string
+  dir: number
+  speed: number
+  power: number
+  life: number
+  hits: number
+  hit: Set<number>
+  enemy: boolean
   age: number
-  radius: number
-  damage: number
-  hit: Set<Enemy>
+  stun: number
 }
-type NumberLabel = { el: HTMLElement; x: number; y: number; age: number }
-export type Input = { keys: Set<string>; pointer: { x: number; y: number } | null }
-
+export type Wave = Point & { radius: number; age: number; power: number; gold: boolean; hit: Set<number> }
+export type Area = Point & {
+  type: 'venom' | 'blast' | 'rush' | 'fire' | 'lock'
+  r: number
+  life: number
+  full: number
+  dir: number
+  owner?: Enemy
+  power: number
+  cd: number
+}
+export type FX = Point & {
+  type: 'text' | 'line' | 'ring' | 'score' | 'sparks'
+  age: number
+  life: number
+  color: string
+  size: number
+  label: string
+  to?: Point
+}
+export type Drop = Point & { xp: number; coins: number }
+export type Menu = { title: string; sub: string; list: Option[]; reroll?: boolean }
+export type Sound =
+  'bark' | 'gold' | 'level' | 'cast' | 'dash' | 'alarm' | 'bell' | 'coin' | 'throw' | 'hit'
+type Challenge = { name: string; until: number; goal: number; start: number }
+export const timeline = [120, 180, 300, 420, 480, 600, 720, 900]
+export const flags = [
+  '第一波怪潮',
+  '精英出没',
+  '体育老师',
+  '课间操',
+  '大规模怪潮',
+  '年级主任',
+  '全校警报',
+  '班主任',
+]
+export const milestones = [48, 207, 351, 526, 652, 805]
+const origin = { x: 0, y: 0 }
+const at = (p: Point, dir: number, d: number) => ({
+  x: p.x + Math.cos(dir) * d,
+  y: p.y + Math.sin(dir) * d,
+})
+const pos = ({ x, y }: Point) => ({ x, y })
+const inWorld = (p: Point, pad = 22) => {
+  p.x = clamp(p.x, -bounds.x + pad, bounds.x - pad)
+  p.y = clamp(p.y, -bounds.y + pad, bounds.y - pad)
+  return p
+}
 export class Game {
-  private hero
-  private player
-  private facing = 1
-  private walk = 0
-  private attack = 0
-  private invincible = 0
-  private untilFire = 0.85
-  private untilSpawn = 0.45
-  private untilSpeech = 0
-  private lastLine = -1
-  private sinceSpecial = 0
-  private elapsed = 0
-  private level = 1
-  private xp = 0
-  private needed = 4
-  private kills = 0
-  private stats = new Abilities()
-  private halfW = 0
-  private halfH = 0
-  private floor = new Container()
-  private actors = new Container()
-  private effects = new Container()
-  private enemies: Enemy[] = []
-  private pulses: Pulse[] = []
-  private gems: Sprite[] = []
-  private bullets: { sprite: Container; hits: number; hit: Set<Enemy> }[] = []
-  private numbers: NumberLabel[] = []
-  private particles: { dot: Graphics; vx: number; vy: number; life: number }[] = []
-  private labelWidth = 0
-  private labelHeight = 0
+  readonly build: Build
+  readonly locations: Point[]
+  readonly player = { x: 0, y: 0 }
+  readonly visited = new Set<number>()
+  readonly quotes = new Set<string>()
+  readonly sites: number[] = places.map(() => 0)
+  readonly timers: Partial<Record<Weapon, number>> = {}
+  readonly sound: Sound[] = []
+  readonly effects: FX[] = []
+  readonly areas: Area[] = []
+  readonly shots: Shot[] = []
+  readonly waves: Wave[] = []
+  readonly enemies: Enemy[] = []
+  readonly drops: Drop[] = []
+  readonly books: Point[] = []
+  readonly queue: Menu[] = []
+  menu?: Menu
+  result?: ReturnType<typeof settle>
+  win = false
+  elapsed = 0
+  level = 1
+  xp = 0
+  needed = 4
+  kills = 0
+  money = 0
+  bosses = 0
+  facing = 1
+  walk = 0
+  moving = false
+  aim = 0
+  invincible = 0
+  dashing = 0
+  flash = 0
+  bark = 0
+  phrase = ''
+  speech = 0
+  banner = ''
+  notice = 0
+  frenzy = 0
+  horde = 0
+  exercise = 0
+  danger = false
+  eventAt = 0
+  phase = 0
+  near = -1
+  target = -1
+  challenge?: Challenge
+  nextFire = 0.82
+  nextSpawn = 0.6
+  nextHeal = 5
+  nextFog = 0
+  private sequence = 0
+  private fired = 0
+  private dry = 0
+  private lastQuote = -1
+  private dashDir = 0
+  private bookCD = 0
+  private bookAngle = 0
+  private lastBark = 0
+  private nextAssist = 45
+  private pendingRelics = 0
+  private bonusLevels = 0
 
+  private deck: number[]
   constructor(
-    readonly role: Hero,
-    private stage: Container,
+    readonly profile: Profile,
+    id: string,
+    readonly campus = 0,
+    readonly hard = false,
   ) {
-    stage.addChild(this.floor, this.actors, this.effects)
-    this.hero = drawPlayer(role)
-    this.player = this.actors.addChild(this.hero.root)
-    this.resize()
-    this.hud()
-    byId('hint').hidden = false
-    for (let i = 0; i < 12; i++) {
-      this.spawn((i * Math.PI) / 6, 0.56 + Math.random() * 0.35)
+    this.build = new Build(heroById(id), profile)
+    this.locations = campuses[campus].points.map(([x, y]) => ({ x, y }))
+    this.deck = [0, 1, 2, 3]
+    if (this.build.style === 'bark') this.deck.push(4)
+    for (let i = 0; i < 12; i++) this.spawn(0, at(origin, (i * TAU) / 12, 124 + Math.random() * 165))
+    if (this.build.bond) this.say('同桌助威 · 每 45 秒送来一轮援护')
+  }
+  get hero() {
+    return this.build.hero
+  }
+  get boss() {
+    return this.enemies.find((e) => e.boss && e.hp > 0)
+  }
+  get next() {
+    return this.phase < flags.length ? clock(timeline[this.phase]) + '  ' + flags[this.phase] : '击败班主任'
+  }
+  get event() {
+    const c = this.challenge
+    if (c)
+      return (
+        c.name +
+        '  ' +
+        (this.kills - c.start) +
+        '/' +
+        c.goal +
+        '  ' +
+        Math.ceil(c.until - this.elapsed) +
+        's'
+      )
+    for (const [label, t] of [
+      ['成绩公布', this.build.grades],
+      ['家长会 · 双倍经验', this.frenzy],
+      ['课间操 · 走动躲圈', this.exercise],
+      ['提前放学', this.build.fast],
+      ['怪潮', this.horde],
+    ] as const)
+      if (t > 0) return label + '  ' + Math.ceil(t) + 's'
+    return this.danger ? '全校警报 · 注意脚下' : ''
+  }
+  say(message: string, duration = 2.7) {
+    this.banner = message
+    this.notice = duration
+  }
+  speak(message: string) {
+    this.speech = 3
+    this.phrase = message
+    this.quotes.add(message)
+  }
+  fx(type: FX['type'], p: Point, color: string, size = 20, label = '', life = 0.36, to?: Point) {
+    if (this.effects.length > 140) this.effects.shift()
+    this.effects.push({ ...pos(p), type, color, size, label, age: 0, life, to: to && pos(to) })
+  }
+  ring(p: Point, r: number, color = '#ffd34d') {
+    this.fx('ring', p, color, r)
+  }
+  choose(index: number) {
+    const o = this.menu?.list[index]
+    if (!o || o.disabled) return
+    this.menu = undefined
+    o.apply()
+    this.sound.push('coin')
+    this.nextMenu()
+  }
+  reroll() {
+    if (!this.menu?.reroll || this.money < 8) return
+    this.money -= 8
+    this.menu.list = this.build.choices()
+  }
+  private nextMenu() {
+    if (this.menu || this.result) return
+    if (this.queue.length) {
+      this.menu = this.queue.shift()
+      return
+    }
+    if (this.pendingRelics > 0) {
+      this.pendingRelics--
+      const options = this.build.relicChoices()
+      this.menu = options.length
+        ? {
+            title: '选择一件遗物',
+            sub: '本局生效 · 最多 3 件',
+            list: options.sort(() => Math.random() - 0.5).slice(0, 3),
+          }
+        : { title: '遗物已满', sub: '额外补给', list: this.build.supplies() }
+      return
+    }
+    if (this.bonusLevels > 0 || this.xp >= this.needed) {
+      if (this.bonusLevels > 0) this.bonusLevels--
+      else this.xp -= this.needed
+      this.level++
+      this.needed = Math.round(4 + (this.level - 1) * 1.7 + this.level ** 2 * 0.043)
+      this.menu = {
+        title: '选择一项强化',
+        sub: 'LV.' + this.level + '  ↑   ·   ' + this.build.title,
+        list: this.build.choices(),
+        reroll: true,
+      }
+      this.sound.push('level')
     }
   }
-
-  resize() {
-    const { clientWidth: w, clientHeight: h } = arena
-    if (!w || !h) return
-    const zoom = Math.min(w, h) / 540
-    this.stage.scale.set(zoom)
-    this.stage.position.set(w / 2, h / 2)
-    this.halfW = w / (2 * zoom)
-    this.halfH = h / (2 * zoom)
-    for (const gem of this.gems) {
-      gem.x = clamp(gem.x, -this.halfW + 8, this.halfW - 8)
-      gem.y = clamp(gem.y, -this.halfH * 0.56, this.halfH - 24)
+  private finish(win: boolean) {
+    if (this.result) return
+    this.win = win
+    this.result = settle(this.profile, {
+      hero: this.hero,
+      kills: this.kills,
+      elapsed: this.elapsed,
+      money: this.money,
+      win,
+      bosses: this.bosses,
+      hard: this.hard,
+      visited: this.visited.size,
+      forms: this.build.history,
+      quotes: [...this.quotes],
+    })
+    this.sound.push(win ? 'bell' : 'alarm')
+    this.menu = undefined
+  }
+  retire() {
+    this.finish(false)
+  }
+  private challengeStart(name: string, goal: number) {
+    this.challenge = { name, until: this.elapsed + 30, goal, start: this.kills }
+    this.horde = Math.max(30, this.horde)
+    this.say(name + ' · 30 秒击败 ' + goal + ' 只怪，奖励遗物')
+  }
+  triggerEvent(n: number) {
+    if (n === 0 && !this.challenge) this.challengeStart('突击考试', 100)
+    else if (n === 1 || n === 0) {
+      this.build.fast = 30
+      this.say('提前放学 · 30 秒移速 +50%')
+    } else if (n === 2) {
+      this.frenzy = 30
+      this.say('家长会 · 怪物狂暴，经验翻倍')
+    } else if (n === 3) {
+      const b = this.build
+      const o = pick(b.relicChoices().length ? b.relicChoices() : b.supplies())
+      this.queue.push({
+        title: '神秘小卖部',
+        sub: '支付相当于生命上限 20% 的当前生命',
+        list: [
+          opt(
+            o.name,
+            o.note,
+            '交换',
+            () => {
+              b.hp -= Math.ceil(b.max * 0.2)
+              o.apply()
+            },
+            b.hp <= Math.ceil(b.max * 0.2),
+          ),
+          opt('离开', '保留生命', '跳过', () => {}),
+        ],
+      })
+    } else if (n === 4) {
+      this.build.grades = 25
+      this.say('成绩公布 · 凡尔赛触发率 100%')
     }
-    if (!talk.hidden) this.measureSpeech()
   }
-
-  destroy() {
-    for (const layer of this.stage.removeChildren()) remove(layer)
-    this.numbers.forEach((n) => n.el.remove())
-    bark.hidden = talk.hidden = true
-    byId('options').replaceChildren()
-  }
-
-  private hud() {
-    byId('hp').textContent = this.stats.hp + '/' + this.stats.maxHp
-    byId('kills').textContent = String(this.kills)
-    byId('level').textContent = 'LV.' + this.level
-    const xp = byId('xp') as HTMLProgressElement
-    xp.max = this.needed
-    xp.value = this.xp
-    xp.title = this.xp + ' / ' + this.needed
-    byId('time').textContent = clock(this.elapsed / 60) + ':' + clock(this.elapsed % 60)
-  }
-
-  private move(input: Input, dt: number) {
-    const { keys, pointer } = input
-    const down = (a: string, b: string) => Number(keys.has(a) || keys.has(b))
-    let x = down('KeyD', 'ArrowRight') - down('KeyA', 'ArrowLeft')
-    let y = down('KeyS', 'ArrowDown') - down('KeyW', 'ArrowUp')
-    if (pointer && !x && !y) {
-      x = pointer.x / this.stage.scale.x - this.halfW - this.player.x
-      y = pointer.y / this.stage.scale.y - this.halfH - this.player.y
-      if (Math.hypot(x, y) < 12) x = y = 0
-    }
-    const len = Math.hypot(x, y)
-    const step = (210 * dt) / (len || 1)
-    const p = this.player
-    p.x = clamp(p.x + x * step, -this.halfW + 32, this.halfW - 32)
-    p.y = clamp(p.y + y * step, -this.halfH * 0.58, this.halfH - 42)
-    if (len) {
-      this.walk += dt * 14
-      byId('hint').hidden = true
-      if (Math.abs(x) > 0.05 * len) this.facing = Math.sign(x)
-    }
-    this.invincible = Math.max(0, this.invincible - dt)
-    this.attack = Math.max(0, this.attack - dt)
-    const art = this.hero.art
-    art.scale.x = Math.abs(art.scale.x) * this.facing * (this.role === 'scholar' ? -1 : 1)
-    art.rotation = (len ? Math.sin(this.walk) * 0.08 : 0) - this.facing * Math.min(0.15, this.attack * 0.65)
-    art.y =
-      30 - Math.round(len ? Math.abs(Math.sin(this.walk)) * 5 : 1.3 + Math.sin(this.elapsed * 3) * 1.3)
-    art.tint = this.invincible > 0.65 ? 0xff786a : 0xffffff
-    art.alpha = this.invincible > 0 && Math.floor(this.invincible * 12) % 2 ? 0.48 : 1
-  }
-
-  private spawn(angle: number, fraction = 1) {
-    const dx = Math.cos(angle),
-      dy = Math.sin(angle)
-    const edge = Math.min(
-      this.halfW / Math.abs(dx),
-      (dy < 0 ? this.halfH * 0.59 : this.halfH) / Math.abs(dy),
+  private shop() {
+    const b = this.build
+    const rare = pick(b.relicChoices())
+    const options = [
+      b.supplies()[0],
+      pick(b.pool().length ? b.pool() : b.supplies()),
+      rare ?? b.supplies()[1],
+    ]
+    const list = options.map((o, i) => {
+      const cost = [12, 22, 42][i]
+      return opt(
+        o.name,
+        o.note,
+        cost + ' 金',
+        () => {
+          this.money -= cost
+          o.apply()
+        },
+        this.money < cost,
+      )
+    })
+    list.push(
+      opt('离开', '稍后可以再来', '返回', () => {
+        this.sites[4] = this.elapsed + 1
+      }),
     )
-    const art = drawEnemy()
-    art.root.position.set(dx * edge * fraction, dy * edge * fraction)
-    this.actors.addChildAt(art.root, 0)
-    const tough = this.elapsed > 17 && Math.random() < Math.min(0.55, this.elapsed / 130)
-    const hp = tough ? 2 + Math.min(2, Math.floor(this.elapsed / 95)) : 1
-    if (tough) art.root.scale.set(1.18)
-    this.enemies.push({
-      ...art,
-      hp,
-      speed: 43 + Math.random() * 15 + this.elapsed * 0.52,
-      phase: Math.random() * 6,
+    this.queue.push({ title: '校园小卖部', sub: '本局金币 ' + this.money + ' · 购买后 15 秒补货', list })
+  }
+  interact() {
+    const n = this.near
+    if (this.result || this.menu || n < 0 || n > 6 || this.sites[n] > this.elapsed) return
+    if (n === 6 && this.challenge) {
+      this.say('请先完成当前挑战')
+      return
+    }
+    this.visited.add(n)
+    if (this.target === n) this.target = -1
+    this.sites[n] = this.elapsed + [120, 120, 95, 70, 15, 95, 100][n]
+    switch (n) {
+      case 0:
+        this.spawn(2, at(this.player, Math.PI / 2, 180), true)
+        this.say('教学楼 · 击败黄金精英领取遗物')
+        break
+      case 1:
+        this.bonusLevels++
+        break
+      case 2:
+        this.triggerEvent(pick(this.build.style === 'bark' ? [0, 1, 2, 3, 4] : [0, 1, 2, 3]))
+        break
+      case 3:
+        this.build.heal(this.build.max * 0.5)
+        this.say('食堂开饭 · 恢复 50% 生命')
+        break
+      case 4:
+        this.shop()
+        break
+      case 5:
+        this.build.dashCD = this.build.skillCD = 0
+        this.build.heal(this.build.max * 0.2)
+        this.say('宿舍休整 · 技能就绪，恢复 20% 生命')
+        break
+      case 6:
+        this.challengeStart('球场挑战', 55)
+        break
+    }
+    this.sound.push('coin')
+    this.nextMenu()
+  }
+  private schedule(dt: number) {
+    const time = this.elapsed
+    if (this.build.bond && time >= this.nextAssist) {
+      this.nextAssist += 45
+      const friend = this.hero.id === 'scholar' ? heroById('ranger') : heroById('scholar')
+      this.say(friend.name + '来助威！', 1.8)
+      if (friend.style === 'burst') {
+        for (let i = 0; i < 24; i++)
+          this.shot('orb', this.player, (i * TAU) / 24, this.build.power * 2, 480, 4)
+      } else
+        this.waves.push({
+          ...this.player,
+          radius: 390,
+          age: 0,
+          power: this.build.power * 4,
+          gold: true,
+          hit: new Set(),
+        })
+    }
+    if (time >= timeline[this.phase]) {
+      const i = this.phase++
+      this.say(flags[i] + '！', 3)
+      this.sound.push('alarm')
+      if (i === 0 || i === 4) this.horde = 35
+      if (i === 1) this.spawn(1, undefined, true)
+      if (i === 2 || i === 5 || i === 7) {
+        const n = i === 2 ? 8 : i === 5 ? 9 : 10
+        this.spawn(n, n === 10 ? this.locations[7] : undefined)
+        if (n === 10) {
+          this.target = -1
+          this.say('班主任从校门赶来 · 击败他就放学！', 4)
+        }
+      }
+      if (i === 3) this.exercise = 30
+      if (i === 6) this.danger = true
+    }
+    if (time >= milestones[this.eventAt]) {
+      this.eventAt++
+      if (!this.deck.length) this.deck = [0, 1, 2, 3]
+      this.triggerEvent(this.deck.splice(Math.floor(Math.random() * this.deck.length), 1)[0])
+    }
+    if (
+      this.challenge &&
+      (this.kills - this.challenge.start >= this.challenge.goal || time >= this.challenge.until)
+    ) {
+      const ok = this.kills - this.challenge.start >= this.challenge.goal
+      if (ok) this.pendingRelics++
+      this.say(this.challenge.name + (ok ? '完成 · 获得遗物' : '结束 · 下次再战'))
+      this.challenge = undefined
+    }
+    if ((this.danger || this.exercise > 0) && this.nextFog <= time) {
+      this.nextFog = time + (this.exercise > 0 ? 1.8 : 3.6)
+      this.zone('fire', this.player, 66, 1.1, 28)
+      if (this.danger)
+        for (let i = 0; i < 3; i++) this.zone('fire', at(this.player, i * 2.1 + time, 155), 58, 1.15, 28)
+    }
+    this.nextSpawn -= dt
+    if (this.nextSpawn <= 0) {
+      this.nextSpawn += Math.max(0.14, 0.47 - time * 0.00048) * (this.hard ? 0.84 : 1)
+      const count = (this.horde > 0 ? 3 : 1) + (time > 600 ? 1 : 0) + (this.challenge ? 1 : 0)
+      for (let i = 0; i < count && this.enemies.length < 155; i++) {
+        const types = [0, 0, 0, 0, 0, 1, 1, 2, 3, 4, 5, 7, 6]
+        const max =
+          time < 24
+            ? 5
+            : time < 55
+              ? 7
+              : time < 100
+                ? 8
+                : time < 160
+                  ? 9
+                  : time < 210
+                    ? 10
+                    : time < 245
+                      ? 11
+                      : time < 285
+                        ? 12
+                        : 13
+        this.spawn(pick(types.slice(0, max)))
+      }
+    }
+  }
+  spawn(kind: number, where?: Point, elite = false) {
+    const boss = kind >= 8
+    const t = this.elapsed
+    const hp = [12, 10, 38, 13, 13, 22, 27, 30, 4000, 9200, 18500][kind]
+    const max = Math.round(
+      hp *
+        (boss ? 1 : 1 + t * 0.004 + t * t * 0.000006) *
+        (elite ? 12 : 1) *
+        (this.hard ? 1.45 : 1) *
+        (this.campus ? 1.12 : 1),
+    )
+    const r = boss ? 38 : elite ? 28 : kind === 2 ? 22 : 15
+    let p = where ? pos(where) : this.spawnPoint()
+    const e: Enemy = {
+      ...inWorld(p, r),
+      id: ++this.sequence,
+      kind,
+      max,
+      hp: max,
+      r,
+      boss,
+      elite,
+      speed:
+        ([48, 108, 31, 53, 75, 55, 44, 49, 68, 62, 75][kind] +
+          (boss ? 0 : t * 0.063 + Math.random() * 12)) *
+        (this.hard ? 1.18 : 1),
+      phase: Math.random() * TAU,
+      cd: 1 + Math.random() * 1.8,
+      stun: 0,
+      slow: 0,
+      hurt: 0,
+      charge: 0,
       vx: 0,
       vy: 0,
-      stun: 0,
-      flash: 0,
-    })
-  }
-
-  // 同一次狗叫可以产生多圈。每圈保存发出位置，独立记录已命中的怪。
-  private howl() {
-    const a = this.stats
-    this.sinceSpecial++
-    const gold =
-      this.untilSpeech <= 0 && (this.sinceSpecial >= 8 || (this.elapsed > 2 && Math.random() < a.chance))
-    if (gold) {
-      // 首次用招牌台词，此后随机跳到另一句。
-      this.lastLine =
-        this.lastLine < 0
-          ? 0
-          : (this.lastLine + 1 + Math.floor(Math.random() * (lines.length - 1))) % lines.length
-      talk.textContent = lines[this.lastLine]
-      talk.hidden = false
-      this.measureSpeech()
-      this.untilSpeech = 3
-      this.sinceSpecial = 0
+      dir: 0,
+      marked: 0,
+      second: false,
     }
-    this.attack = barkDuration
-    woof(gold)
-    for (let i = 0; i <= a.echo; i++) {
-      const ring = new Sprite(waveTexture(gold))
-      ring.position.copyFrom(this.player.position)
-      ring.anchor.set(0.5)
-      ring.visible = false
-      this.floor.addChild(ring)
-      this.pulses.push({
-        ring,
-        age: -0.18 * i,
-        radius: a.radius * (gold ? 1.5 : 1),
-        damage: gold ? 2 : 1,
-        hit: new Set(),
-      })
-    }
-    this.untilFire += a.cooldown
+    this.enemies.push(e)
+    return e
   }
-
-  private shoot() {
-    if (this.enemies.length) {
-      const target = this.enemies.reduce((a, b) =>
-        distance(a.root, this.player) < distance(b.root, this.player) ? a : b,
-      )
-      const b = this.effects.addChild(drawBullet())
-      b.position.copyFrom(this.player.position)
-      b.rotation = Math.atan2(target.root.y - b.y, target.root.x - b.x)
-      this.facing = target.root.x >= b.x ? 1 : -1
-      this.attack = 0.14
-      this.bullets.push({ sprite: b, hits: 1 + this.stats.pierce, hit: new Set() })
+  private spawnPoint() {
+    for (let i = 0; i < 8; i++) {
+      const q = inWorld(at(this.player, Math.random() * TAU, 370 + Math.random() * 135))
+      if (dist(q, this.player) > 300) return q
     }
-    this.untilFire += 1 / this.stats.shotsPerSecond
+    return at(this.player, angle(this.player, origin), 340)
   }
-
-  private sparks(x: number, y: number, color: number, count: number) {
-    for (let i = 0; i < count; i++) {
-      const angle = ((i + Math.random()) * Math.PI * 2) / count
-      const speed = 40 + Math.random() * 90
-      const dot = this.effects.addChild(new Graphics().rect(-2, -2, 4, 4).fill(i % 2 ? color : 0xfff6d1))
-      dot.position.set(x, y)
-      this.particles.push({
-        dot,
-        vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed,
-        life: 0.18 + Math.random() * 0.13,
-      })
+  private zone(
+    type: Area['type'],
+    p: Point,
+    r: number,
+    life: number,
+    power: number,
+    owner?: Enemy,
+    dir = 0,
+  ) {
+    this.areas.push({ ...pos(p), type, r, life, full: life, power, cd: 0, owner, dir })
+  }
+  private hitPlayer(power: number, source?: Enemy) {
+    if (this.invincible > 0 || this.result) return
+    const b = this.build
+    const dmg = Math.max(2, Math.round((power * (this.hard ? 1.25 : 1) * 30) / (30 + b.armor)))
+    b.hp -= dmg
+    this.flash = 0.22
+    this.invincible = 0.82
+    this.fx('text', this.player, '#ff7375', 23, '−' + dmg, 0.55)
+    this.sound.push('hit')
+    if (source && b.style === 'bark' && Math.random() < 0.38 && !source.boss) {
+      source.stun = 0.75
+      source.vx = Math.cos(source.dir) * -560
+      source.vy = Math.sin(source.dir) * -560
+      this.ring(this.player, 90)
+    }
+    if (b.hp <= 0) {
+      if (b.relics.includes('ticket')) {
+        b.relics.splice(b.relics.indexOf('ticket'), 1)
+        b.hp = Math.ceil(b.max * 0.5)
+        this.invincible = 3
+        this.say('免死假条生效 · 恢复一半生命')
+      } else {
+        b.hp = 0
+        this.finish(false)
+      }
     }
   }
-
-  private hit(enemy: Enemy, damage: number, origin: Container) {
-    const { x, y } = enemy.root
-    enemy.hp -= damage
-    enemy.flash = 0.13
-    const angle = Math.atan2(y - origin.y, x - origin.x)
-    const force = this.role === 'scholar' ? 230 : 100
-    enemy.vx = Math.cos(angle) * force
-    enemy.vy = Math.sin(angle) * force
-    enemy.stun = this.stats.stun * 0.5
-    const el = document.createElement('span')
-    el.className = damage > 1 ? 'damage gold' : 'damage'
-    el.textContent = String(damage)
-    arena.append(el)
-    this.numbers.push({ el, x, y: y - 18, age: 0 })
-    this.sparks(x, y, damage > 1 ? 0xffb226 : 0xff6954, 7)
-    if (enemy.hp > 0) return
-    const gem = this.floor.addChild(drawGem())
-    gem.position.set(
-      clamp(x, -this.halfW + 8, this.halfW - 8),
-      clamp(y, -this.halfH * 0.58, this.halfH - 25),
+  private damage(e: Enemy, power: number, stun = 0, knock = 0, wave = false) {
+    if (e.hp <= 0 || this.result) return
+    const b = this.build
+    const crit = Math.random() < b.crit
+    const shield = e.kind === 7 && e.stun <= 0 && Math.cos(e.dir - angle(e, this.player)) > 0.32
+    const value = Math.max(
+      1,
+      Math.round(
+        power *
+          (crit ? b.critical : 1) *
+          (shield ? 0.38 : 1) *
+          ((e.boss || e.elite) && b.relics.includes('ring') ? 1.45 : 1),
+      ),
     )
-    this.gems.push(gem)
-    this.kills++
-  }
-
-  private attacks(dt: number) {
-    if (this.untilFire <= 0) {
-      if (this.role === 'scholar') this.howl()
-      else this.shoot()
+    e.hp -= value
+    e.hurt = 0.105
+    if (!e.boss) e.stun = Math.max(e.stun, stun * (e.elite ? 0.45 : 1))
+    if (knock && !e.boss) {
+      const d = angle(this.player, e)
+      const f = knock * (e.kind === 2 || e.elite ? 0.24 : 1)
+      e.vx = Math.cos(d) * f
+      e.vy = Math.sin(d) * f
     }
-    this.pulses = this.pulses.filter((w) => {
+    if (crit || this.effects.length < 36 || e.boss)
+      this.fx(
+        'text',
+        { x: e.x, y: e.y - e.r },
+        crit ? '#ffd444' : shield ? '#82bcf5' : '#fffcdd',
+        crit ? 21 : 15,
+        String(value),
+        0.4,
+      )
+    if (e.hp <= 0) {
+      this.kills++
+      this.fx('sparks', e, e.boss ? '#ffd155' : '#ff737a', e.r * 1.7)
+      if (this.drops.length > 440) {
+        const oldest = this.drops.shift()!
+        this.drops[0].xp += oldest.xp
+        this.drops[0].coins += oldest.coins
+      }
+      this.drops.push({
+        ...pos(e),
+        xp: (e.boss ? 18 : e.elite ? 7 : 1) * (this.frenzy > 0 ? 2 : 1),
+        coins: e.boss ? 24 : e.elite ? 12 : Math.random() < 0.22 + b.luck * 0.001 ? 1 : 0,
+      })
+      if (e.kind === 5 && this.enemies.length < 155) {
+        for (const side of [-1, 1]) {
+          const child = this.spawn(0, { x: e.x + side * 24, y: e.y })
+          child.r = 10
+          child.hp = child.max *= 0.45
+          child.stun = 0.3
+        }
+      }
+      if (e.elite || e.boss) {
+        this.money += 10
+        this.pendingRelics++
+        b.heal(b.max * 0.2)
+        this.say('击败' + (e.boss ? enemyNames[e.kind] : '精英') + ' · 奖励遗物')
+        if (e.boss) {
+          this.bosses++
+          this.sound.push('bell')
+        }
+      }
+      if (e.kind === 10) this.finish(true)
+    }
+    if (wave && crit && b.form === '精神攻击') {
+      this.ring(e, 90, '#ffc647')
+      this.splash(e, 90, power * 0.7, 0, 0)
+    }
+  }
+  private splash(p: Point, r: number, power: number, stun = 0, force = 0) {
+    for (const e of this.enemies) if (dist(e, p) < r + e.r) this.damage(e, power, stun, force)
+  }
+  private closest(p: Point, skip?: Set<number>, range = 630) {
+    let best: Enemy | undefined
+    for (const e of this.enemies) {
+      if (e.hp <= 0 || skip?.has(e.id)) continue
+      const d = dist(e, p)
+      if (d <= range) {
+        range = d
+        best = e
+      }
+    }
+    return best
+  }
+  private shot(
+    type: string,
+    p: Point,
+    dir: number,
+    power: number,
+    speed: number,
+    hits = 1,
+    life = 1.2,
+    stun = 0,
+    enemy = false,
+  ) {
+    if (this.shots.length > 330) return
+    this.shots.push({ ...pos(p), type, dir, speed, power, hits, life, enemy, age: 0, stun, hit: new Set() })
+  }
+  private mainAttack() {
+    const b = this.build,
+      p = this.player
+    const power = b.power * (1 + (b.main - 1) * 0.35)
+    this.fired++
+    if (b.style === 'bark') {
+      const king = b.form === '狗王降临'
+      const gold = b.grades > 0 || king || ++this.dry >= 8 || Math.random() < 0.15 + b.talents[3] * 0.1
+      this.bark = 0.4
+      if (gold) {
+        this.dry = 0
+        const lines = this.hero.quotes
+        if (this.speech <= 0 || (king && this.speech < 2)) {
+          this.lastQuote =
+            this.lastQuote < 0
+              ? 0
+              : (this.lastQuote + 1 + Math.floor(Math.random() * (lines.length - 1))) % lines.length
+          this.speak(lines[this.lastQuote])
+        }
+      }
+      if (this.elapsed - this.lastBark > 0.22) {
+        this.sound.push(gold ? 'gold' : 'bark')
+        this.lastBark = this.elapsed
+      }
+      const count = 1 + b.talents[2] + (king ? 2 : b.form === '狂犬模式' ? 1 : 0)
+      for (let i = 0; i < count; i++)
+        this.waves.push({
+          ...pos(p),
+          radius: b.radius * (gold ? 1.5 : 1),
+          age: -0.17 * i,
+          power: power * (gold ? 2 : 1),
+          gold,
+          hit: new Set(),
+        })
+      if (b.form === '全校通报批评' && this.fired % 3 === 0) {
+        const target = this.closest(p)
+        if (target) {
+          target.marked = 1
+          this.fx('text', target, '#ffd950', 20, '点名！', 0.8)
+        }
+        this.ring(p, 640)
+        for (const e of this.enemies) this.damage(e, power * (e === target ? 3 : 1))
+      }
+      return
+    }
+    const e = this.closest(p, undefined, 640 * (1 + 0.2 * b.talents[0]))
+    if (!e) return
+    this.facing = e.x < p.x ? -1 : 1
+    const burst = b.style === 'burst'
+    const strong = burst && (this.fired % 5 === 0 || b.form === '无限笔芯')
+    const count =
+      1 +
+      b.talents[2] +
+      (b.frenzy > 0 ? 2 : 0) +
+      (b.form === '满分答卷'
+        ? 2
+        : b.form === '空中接力'
+          ? 1
+          : ['千机连弩', '篮下霸主'].includes(b.form)
+            ? 3
+            : 0)
+    for (let i = 0; i < count; i++) {
+      const dir = angle(p, e) + (i === 0 ? 0 : Math.ceil(i / 2) * (i % 2 ? 1 : -1) * 0.12)
+      this.shot(
+        burst ? 'orb' : 'hoop',
+        p,
+        dir,
+        power * (strong ? 2 : 1),
+        burst ? 620 : 455,
+        (burst
+          ? 1 + (strong ? 3 : 0) + (b.form === '满分答卷' ? 3 : 0)
+          : 4 + (b.form === '空中接力' ? 4 : 0)) + b.talents[3],
+        (burst ? 1.1 : 2.4) * (1 + b.talents[0] * 0.2),
+        b.talents[4] * 0.4,
+      )
+    }
+    this.sound.push('throw')
+  }
+  private fireWeapon(k: Weapon, n: number) {
+    const b = this.build,
+      p = this.player
+    const evolved = !!b.forms[k],
+      power = b.power * (1 + (n - 1) * 0.4),
+      target = this.closest(p)
+    const dir = target ? angle(p, target) : this.aim
+    switch (k) {
+      case 'chalk':
+        if (target)
+          for (let i = 0; i < n; i++)
+            this.shot(
+              k,
+              p,
+              dir + (i === 0 ? 0 : (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.115),
+              power,
+              evolved ? 820 : 510,
+              evolved ? 3 : 1,
+            )
+        return evolved ? 0.18 : 0.64
+      case 'ball':
+        if (target)
+          this.shot(k, p, dir, power, evolved ? 700 : 380, 2 + n + (evolved ? 8 : 0), evolved ? 6 : 3)
+        return 1.55
+      case 'shoe':
+        for (let i = 0; i < (evolved ? 5 : 1); i++)
+          this.shot(k, p, dir + (i * TAU) / 5, power, 480, 128, 1.5)
+        return 1.85
+      case 'lunch':
+        this.zone('venom', p, (evolved ? 128 : 76) * b.reach, 4.5, power * 0.62)
+        return 2.45
+      case 'gaze': {
+        const enemies = this.enemies.filter((e) => e.hp > 0 && dist(p, e) < 650).sort((a, b) => b.hp - a.hp)
+        for (const v of enemies.slice(0, evolved ? 3 : 1)) this.zone('lock', v, 26, 2.3, power * 0.65, v)
+        return 3.2
+      }
+      case 'phone': {
+        const skip = new Set<number>()
+        let last: Point = p
+        for (let i = 0; i < (n + 3) * (evolved ? 2 : 1); i++) {
+          const next = this.closest(last, skip, 390)
+          if (!next) break
+          this.fx('line', last, '#82faff', 4, '', 0.22, next)
+          this.damage(next, power, evolved ? 0.95 : 0.38)
+          skip.add(next.id)
+          last = next
+        }
+        return 2.15
+      }
+      case 'radio':
+        this.ring(p, 750, '#8bfff3')
+        this.splash(p, 920, power * (evolved ? 3 : 1.5), 0.28, 280)
+        return evolved ? 2.7 : 5.4
+      default:
+        return 1
+    }
+  }
+  private attack(dt: number) {
+    const b = this.build
+    this.nextFire -= dt
+    if (this.nextFire <= 0) {
+      this.mainAttack()
+      this.nextFire += b.interval
+    }
+    for (const k of keys(b.weapons)) {
+      const n = b.weapons[k]!
+      if (k === 'book') {
+        const second = !!b.forms.book
+        this.bookAngle += dt * (second ? 4.2 : 2.65) * b.rate
+        this.books.length = 0
+        this.bookCD -= dt
+        for (let i = 0; i < (n + 1) * (second ? 2 : 1); i++) {
+          const outer = i > n
+          const p = at(
+            this.player,
+            (i * TAU) / (n + 1) + (outer ? -1 : 1) * this.bookAngle,
+            (outer ? 126 : 80) * b.reach,
+          )
+          this.books.push(p)
+          if (this.bookCD <= 0) this.splash(p, 24, b.power * (1 + n * 0.32), 0, 80)
+        }
+        if (this.bookCD <= 0) this.bookCD = 0.14
+      } else {
+        let cd = (this.timers[k] ?? 0) - dt
+        if (cd <= 0) cd += this.fireWeapon(k, n) / b.rate
+        this.timers[k] = cd
+      }
+    }
+    for (let i = this.waves.length - 1; i >= 0; i--) {
+      const w = this.waves[i]
       w.age += dt
-      if (w.age < 0) return true
-      const t = Math.min(1, w.age / 0.5)
-      const radius = w.radius * (1 - (1 - t) ** 2)
-      w.ring.visible = true
-      w.ring.scale.set(radius / 111)
-      w.ring.alpha = clamp((0.6 - w.age) / 0.24, 0, 1)
-      for (const enemy of this.enemies) {
-        if (enemy.hp <= 0 || w.hit.has(enemy) || distance(w.ring, enemy.root) > radius + 14) continue
-        w.hit.add(enemy)
-        this.hit(enemy, w.damage, w.ring)
-      }
-      if (w.age < 0.6) return true
-      remove(w.ring)
-      return false
-    })
-    this.bullets = this.bullets.filter((b) => {
-      const shot = b.sprite
-      shot.x += Math.cos(shot.rotation) * 480 * dt
-      shot.y += Math.sin(shot.rotation) * 480 * dt
+      if (w.age < 0) continue
+      const size = w.radius * (1 - (1 - Math.min(1, w.age / 0.48)) ** 2)
       for (const e of this.enemies) {
-        if (e.hp <= 0 || b.hit.has(e) || distance(shot, e.root) > 21) continue
-        this.hit(e, 1, this.player)
-        b.hit.add(e)
-        if (--b.hits === 0) break
+        if (e.hp <= 0 || w.hit.has(e.id) || dist(e, w) > size + e.r) continue
+        w.hit.add(e.id)
+        this.damage(e, w.power, b.talents[4] * 0.4, 230, true)
       }
-      if (b.hits > 0 && Math.abs(shot.x) < this.halfW && Math.abs(shot.y) < this.halfH) return true
-      remove(shot)
-      return false
-    })
-  }
-
-  private chase(dt: number) {
-    this.enemies = this.enemies.filter((e) => {
-      if (e.hp <= 0) {
-        remove(e.root)
-        return false
+      if (w.age > 0.59) this.waves.splice(i, 1)
+    }
+    for (let i = this.shots.length - 1; i >= 0; i--) {
+      const s = this.shots[i]
+      s.age += dt
+      s.life -= dt
+      if (s.type === 'shoe' && s.age >= 0.55) {
+        if (s.age - dt < 0.55) s.hit.clear()
+        s.dir = angle(s, this.player)
+        s.speed = 650
+        if (dist(s, this.player) < 22) s.life = 0
       }
-      e.stun = Math.max(0, e.stun - dt)
-      e.flash = Math.max(0, e.flash - dt)
-      e.art.tint = e.flash ? 0xffbe88 : e.stun ? 0x89dfff : 0xffffff
-      e.art.y = -Math.round(Math.max(0, Math.sin(this.elapsed * 7 + e.phase)) * 4)
-      const dir = Math.atan2(this.player.y - e.root.y, this.player.x - e.root.x)
-      const speed = e.stun || e.flash ? 0 : e.speed
-      e.root.x += (Math.cos(dir) * speed + e.vx) * dt
-      e.root.y += (Math.sin(dir) * speed + e.vy) * dt
-      e.vx *= Math.exp(-8 * dt)
-      e.vy *= Math.exp(-8 * dt)
-      if (this.invincible > 0 || e.flash || e.stun || distance(e.root, this.player) > 29) return true
-      this.invincible = 0.95
-      this.stats.hp--
-      this.sparks(e.root.x, e.root.y, 0xff3453, 9)
-      remove(e.root)
-      return false
-    })
-  }
-
-  private upgrade() {
-    const dialog = byId('upgrade') as HTMLDialogElement
-    const list = byId('options')
-    list.replaceChildren()
-    byId('upgrade-level').textContent = 'LV.' + this.level + '  ↑'
-    this.stats.choices(this.role).forEach((option, i) => {
-      const btn = document.createElement('button')
-      btn.innerHTML =
-        '<kbd>' + (i + 1) + '</kbd><span>' + option.name + '<small>' + option.detail + '</small></span>'
-      btn.onclick = () => {
-        if (!dialog.open) return
-        option.apply()
-        this.hud()
-        dialog.close()
+      const steps = Math.ceil((dt * s.speed) / 14)
+      for (let step = 0; step < steps && s.life > 0; step++) {
+        Object.assign(s, at(s, s.dir, (s.speed * dt) / steps))
+        if (s.enemy) {
+          if (dist(s, this.player) < 21) {
+            this.hitPlayer(s.power)
+            s.life = 0
+          }
+          continue
+        }
+        for (const e of this.enemies) {
+          if (e.hp <= 0 || s.hit.has(e.id) || dist(s, e) > e.r + 9) continue
+          s.hit.add(e.id)
+          this.damage(e, s.power, s.stun, 70)
+          if (s.type === 'hoop' && b.form === '震场灌篮') {
+            this.ring(e, 100)
+            this.splash(e, 100, s.power * 0.72)
+          }
+          if (--s.hits <= 0) {
+            s.life = 0
+            break
+          }
+          if (s.type === 'ball' || s.type === 'hoop') {
+            const next = this.closest(s, s.hit, 480)
+            if (next) s.dir = angle(s, next)
+            else s.life = 0
+            break
+          }
+        }
       }
-      list.append(btn)
-    })
-    dialog.showModal()
+      if (s.life <= 0) this.shots.splice(i, 1)
+    }
   }
-
-  private collect(dt: number) {
-    for (let i = this.gems.length - 1; i >= 0; i--) {
-      const gem = this.gems[i]
-      const d = distance(gem, this.player)
-      if (d > 90) continue
-      if (d > 25) {
-        const move = Math.min(1, (dt * 460) / d)
-        gem.x += (this.player.x - gem.x) * move
-        gem.y += (this.player.y - gem.y) * move
+  activate() {
+    const b = this.build,
+      p = this.player
+    if (this.result || this.menu || b.skillCD > 0) return
+    b.skillCD = b.cooldown
+    this.sound.push('cast')
+    this.say(b.skill, 1.3)
+    if (b.alt) {
+      b.heal(b.max * 0.3)
+      this.invincible = 3
+      for (const s of this.shots) if (s.enemy) s.life = 0
+      this.ring(p, 245, '#54ffba')
+    } else if (b.style === 'bark') {
+      this.speak(this.hero.quotes[this.hero.quotes.length - 1])
+      this.fx('score', p, '#ffd85d', 70, '700', 1.3)
+      this.ring(p, 780)
+      this.splash(p, 920, b.power * 8, 2.8, 310)
+      b.frenzy = 5
+      for (const e of this.enemies) if (e.boss) e.cd += 2.8
+    } else {
+      const ranged = b.style === 'burst'
+      const count = ranged ? 32 : 6
+      this.speak(pick(this.hero.quotes))
+      for (let i = 0; i < count; i++)
+        this.shot(ranged ? 'orb' : 'hoop', p, (i * TAU) / count, b.power * 3, 490, 10, 2.5)
+      if (ranged) b.frenzy = 6
+      else {
+        this.splash(p, 290, b.power * 6, 2.5, 260)
+        this.ring(p, 290)
+      }
+    }
+    this.nextFire = Math.min(this.nextFire, 0.1)
+  }
+  dash(move: Move) {
+    const b = this.build
+    if (this.menu || this.result || b.dashCD > 0) return
+    b.dashCD = b.dashTime
+    this.dashing = 0.18
+    this.dashDir = move.x || move.y ? Math.atan2(move.y, move.x) : this.aim
+    this.invincible = Math.max(this.invincible, 0.36)
+    this.sound.push('dash')
+  }
+  private move(move: Move, dt: number) {
+    const b = this.build,
+      p = this.player
+    const speed = b.speed,
+      wasDashing = this.dashing > 0
+    this.moving = !!(move.x || move.y) || wasDashing
+    if (this.moving) {
+      this.walk += dt * 13
+      this.aim = wasDashing ? this.dashDir : Math.atan2(move.y, move.x)
+      if (Math.abs(Math.cos(this.aim)) > 0.08) this.facing = Math.sign(Math.cos(this.aim))
+      const next = inWorld(at(p, this.aim, wasDashing ? Math.min(dt, this.dashing) * 865 : speed * dt))
+      // 建筑物只挡住外墙，沿边缘滑动时仍能到达门口。
+      for (const site of this.locations.slice(0, 6)) {
+        if (Math.abs(next.x - site.x) >= 136 || next.y >= site.y - 46 || next.y <= site.y - 197) continue
+        if (Math.abs(p.x - site.x) >= 136) next.x = p.x
+        else next.y = p.y
+      }
+      if (wasDashing) this.fx('line', p, '#7fffd7', 15, '', 0.22, next)
+      Object.assign(p, next)
+    }
+    this.dashing = Math.max(0, this.dashing - dt)
+    if (wasDashing && !this.dashing && b.style === 'rebound') {
+      this.ring(p, 115)
+      this.splash(p, 115, b.power * 2, 0.7)
+    }
+    this.near = this.locations.findIndex((q, i) => i < 7 && dist(q, p) < 95)
+    if (this.target >= 0 && dist(p, this.locations[this.target]) < 70) this.target = -1
+  }
+  private brain(e: Enemy, d: number) {
+    const k = e.kind,
+      p = this.player
+    if (e.boss && e.hp <= e.max / 2 && !e.second) {
+      e.second = true
+      e.cd = 0.25
+      this.say(enemyNames[k] + '进入第二阶段！')
+      for (let j = 0; j < 6; j++) this.spawn(j % 2 ? 1 : 7, at(e, (j * TAU) / 6, 105))
+    }
+    if (e.cd > 0 || d > 565) return
+    const dir = angle(e, p)
+    if (k === 1 || k === 8) {
+      this.zone('rush', e, e.boss ? 49 : 23, 0.75, e.boss ? 34 : 19, e, dir)
+      e.stun = 0.75
+      e.cd = e.boss ? 3.9 : 4.7
+      if (k === 8 && e.second) this.zone('fire', p, 105, 1, 37, e)
+    } else if (k === 3) {
+      this.shot('enemy', e, dir, 18, 184, 1, 3.2, 0, true)
+      e.cd = 2.5
+    } else if (k === 4 && d < 86) {
+      this.zone('blast', e, 98, 0.86, 39, e)
+      e.stun = 1
+      e.cd = 5
+    } else if (k === 6) {
+      if (this.enemies.length < 148) for (let i = 0; i < 3; i++) this.spawn(0, at(e, i * 2, 46))
+      this.ring(e, 68, '#d19aff')
+      e.cd = 6
+    } else if (k === 9 || k === 10) {
+      const rays = k === 9 ? 10 : 14
+      for (let i = 0; i < rays; i++)
+        this.shot('enemy', e, dir + (i * TAU) / rays, 23, e.second ? 176 : 136, 1, 4, 0, true)
+      if (k === 10 || e.second) {
+        this.zone('fire', p, 90, 1, 34, e)
+        for (let i = 0; i < (e.second ? 6 : 3); i++)
+          this.zone('fire', at(p, dir + (i * TAU) / 6, 155), 67, 1.3, 32, e)
+      }
+      if (k === 10 && e.second) {
+        this.zone('rush', e, 51, 0.88, 42, e, dir)
+        e.stun = 0.88
+      }
+      e.cd = e.second ? 2.25 : 3.4
+    }
+  }
+  private hazards(dt: number) {
+    for (let i = this.areas.length - 1; i >= 0; i--) {
+      const a = this.areas[i],
+        owner = a.owner
+      a.life -= dt
+      a.cd -= dt
+      if (owner && owner.hp <= 0) {
+        this.areas.splice(i, 1)
         continue
       }
-      remove(gem)
-      this.gems.splice(i, 1)
-      if (++this.xp === this.needed) {
-        this.level++
-        this.xp = 0
-        this.needed += 2
-        this.upgrade()
-        break
+      if (a.type === 'lock' && owner) {
+        Object.assign(a, pos(owner))
+        owner.slow = 0.5
+        owner.marked = 0.4
+        if (a.cd <= 0) {
+          this.damage(owner, a.power)
+          a.cd = 0.29
+        }
+      }
+      if (a.type === 'venom' && a.cd <= 0) {
+        for (const e of this.enemies)
+          if (dist(a, e) <= a.r + e.r) {
+            this.damage(e, a.power)
+            if (this.build.forms.lunch) e.slow = 0.7
+          }
+        a.cd = 0.45
+      }
+      if (a.life > 0) continue
+      if (a.type === 'rush' && owner) {
+        owner.charge = 0.39
+        owner.dir = a.dir
+      }
+      if (a.type === 'fire' || a.type === 'blast') {
+        this.ring(a, a.r, '#ff4f67')
+        if (dist(a, this.player) < a.r + 10) this.hitPlayer(a.power)
+        if (a.type === 'blast' && owner) owner.hp = 0
+      }
+      this.areas.splice(i, 1)
+    }
+  }
+  private chase(dt: number) {
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const e = this.enemies[i]
+      if (e.hp <= 0) {
+        this.enemies.splice(i, 1)
+        continue
+      }
+      const d = dist(e, this.player)
+      if (d > 880 && !e.boss && !e.elite) {
+        Object.assign(e, this.spawnPoint())
+        continue
+      }
+      e.cd -= dt
+      e.hurt -= dt
+      e.stun -= dt
+      e.slow -= dt
+      e.marked -= dt
+      if (e.charge > 0) {
+        e.charge -= dt
+        Object.assign(e, at(e, e.dir, dt * 720))
+      } else if (e.stun <= 0) {
+        const desired = angle(e, this.player)
+        if (e.kind === 7) {
+          const diff = desired - e.dir
+          e.dir += clamp(Math.atan2(Math.sin(diff), Math.cos(diff)), -dt * 1.1, dt * 1.1)
+        } else e.dir = desired
+        this.brain(e, d)
+        const standOff = e.kind === 3 || e.kind === 6 || e.kind === 9
+        const speed =
+          e.speed *
+          (this.frenzy > 0 ? 1.5 : 1) *
+          (e.slow > 0 ? 0.42 : 1) *
+          (e.second ? 1.25 : 1) *
+          (standOff && d < 230 ? (d < 165 ? -0.58 : 0) : 1)
+        if (e.stun <= 0) Object.assign(e, at(e, desired, speed * dt))
+      }
+      e.x += e.vx * dt
+      e.y += e.vy * dt
+      e.vx *= Math.exp(-9 * dt)
+      e.vy *= Math.exp(-9 * dt)
+      // Keep nearby mobs from stacking without comparing every pair each frame.
+      for (let j = i + 1; j < Math.min(i + 9, this.enemies.length); j++) {
+        const other = this.enemies[j],
+          dx = e.x - other.x,
+          dy = e.y - other.y
+        if (Math.abs(dx) > 58 || Math.abs(dy) > 58) continue
+        const n = Math.hypot(dx, dy) || 1
+        const push = (((e.r + other.r) * 0.79 - n) * 0.32) / n
+        if (push > 0) {
+          e.x += dx * push
+          e.y += dy * push
+          other.x -= dx * push
+          other.y -= dy * push
+        }
+      }
+      inWorld(e, e.r)
+      if (e.stun <= 0 && e.hurt <= 0 && dist(e, this.player) < e.r + 13) {
+        this.hitPlayer((e.boss ? 37 : e.elite ? 30 : e.kind === 2 ? 24 : 14) + this.elapsed * 0.012, e)
+        if (!e.boss) {
+          e.vx = -Math.cos(e.dir) * 480
+          e.vy = -Math.sin(e.dir) * 480
+        }
       }
     }
   }
-
-  private measureSpeech() {
-    this.labelWidth = talk.offsetWidth
-    this.labelHeight = talk.offsetHeight
-  }
-
-  private animate(dt: number) {
-    const scale = this.stage.scale.x
-    const x = this.stage.x + this.player.x * scale
-    const y = this.stage.y + this.player.y * scale
-    if (this.untilSpeech > 0) {
-      const left = clamp(x - this.labelWidth / 2, 6, 2 * this.stage.x - this.labelWidth - 6)
-      const above = y - 60 * scale - this.labelHeight - 12
-      talk.style.left = left + 'px'
-      talk.style.top = (above < 4 ? y + 38 * scale + 10 : above) + 'px'
-      talk.classList.toggle('below', above < 4)
-      talk.style.setProperty('--tail', clamp(x - left - 7, 5, this.labelWidth - 25) + 'px')
-    } else if (!talk.hidden) talk.hidden = true
-
-    const show = this.role === 'scholar' && this.attack > 0
-    if (show) {
-      const offset = Math.max(39, 48 * scale)
-      bark.style.left = clamp(x + (x > this.stage.x ? -offset : offset), 28, this.stage.x * 2 - 28) + 'px'
-      bark.style.top = y - (28 + (1 - this.attack / barkDuration) * 17) * scale + 'px'
+  private collect(dt: number) {
+    const b = this.build
+    for (let i = this.drops.length - 1; i >= 0; i--) {
+      const drop = this.drops[i],
+        d = dist(drop, this.player)
+      if (d > b.pickup) continue
+      if (d > 22) {
+        const t = Math.min(1, (dt * 560) / d)
+        drop.x += (this.player.x - drop.x) * t
+        drop.y += (this.player.y - drop.y) * t
+        continue
+      }
+      this.xp += drop.xp * (1 + 0.2 * b.item('notebook'))
+      this.money += drop.coins * (b.relics.includes('wallet') ? 2 : 1)
+      if (drop.coins)
+        this.fx(
+          'text',
+          drop,
+          '#ffd755',
+          16,
+          '+' + drop.coins * (b.relics.includes('wallet') ? 2 : 1) + ' 金',
+          0.6,
+        )
+      this.drops.splice(i, 1)
     }
-    bark.hidden = !show
-    this.particles = this.particles.filter((p) => {
-      p.life -= dt
-      if (p.life <= 0) {
-        remove(p.dot)
-        return false
-      }
-      p.dot.x += p.vx * dt
-      p.dot.y += p.vy * dt
-      p.dot.alpha = Math.min(1, p.life * 7)
-      return true
-    })
-    this.numbers = this.numbers.filter((n) => {
-      n.age += dt
-      if (n.age > 0.48) {
-        n.el.remove()
-        return false
-      }
-      n.el.style.left = this.stage.x + n.x * scale + 'px'
-      n.el.style.top = this.stage.y + (n.y - 55 * n.age) * scale + 'px'
-      n.el.style.opacity = String(Math.min(1, (0.48 - n.age) * 6))
-      return true
-    })
   }
-
-  tick(input: Input, dt: number) {
-    const second = Math.floor(this.elapsed)
-    const { xp, kills, level } = this
-    const hp = this.stats.hp
+  tick(move: Move, dt: number) {
+    if (this.result || this.menu) return
     this.elapsed += dt
-    this.untilSpeech = Math.max(0, this.untilSpeech - dt)
-    this.untilFire -= dt
-    this.untilSpawn -= dt
-    this.move(input, dt)
-    if (this.untilSpawn <= 0) {
-      if (this.enemies.length < 160) this.spawn(Math.random() * Math.PI * 2)
-      this.untilSpawn += Math.max(0.11, (this.role === 'scholar' ? 0.38 : 0.49) - this.elapsed * 0.004)
+    const b = this.build
+    for (const key of ['dashCD', 'skillCD', 'fast', 'grades', 'frenzy'] as const)
+      b[key] = Math.max(0, b[key] - dt)
+    for (const key of [
+      'bark',
+      'flash',
+      'speech',
+      'notice',
+      'invincible',
+      'exercise',
+      'horde',
+      'frenzy',
+    ] as const)
+      this[key] = Math.max(0, this[key] - dt)
+    if (this.elapsed >= this.nextHeal) {
+      this.nextHeal += 5
+      if (b.relics.includes('bottle')) b.heal(b.max * 0.03)
     }
-    this.attacks(dt)
+    for (let i = this.effects.length - 1; i >= 0; i--) {
+      const fx = this.effects[i]
+      fx.age += dt
+      if (fx.age >= fx.life) this.effects.splice(i, 1)
+    }
+    this.move(move, dt)
+    this.schedule(dt)
+    this.attack(dt)
+    this.hazards(dt)
     this.chase(dt)
-    this.animate(dt)
-    if (this.stats.hp > 0) this.collect(dt)
-    if (
-      second !== Math.floor(this.elapsed) ||
-      xp !== this.xp ||
-      level !== this.level ||
-      kills !== this.kills ||
-      hp !== this.stats.hp
-    )
-      this.hud()
-    if (this.stats.hp === 0) {
-      byId('result').textContent =
-        '生存 ' + byId('time').textContent + '　击败 ' + this.kills + '　LV.' + this.level
-      ;(byId('over') as HTMLDialogElement).showModal()
+    if (!this.result) {
+      this.collect(dt)
+      this.nextMenu()
     }
   }
 }
