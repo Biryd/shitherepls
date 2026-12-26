@@ -1,22 +1,13 @@
 import { ColorMatrixFilter, Container, Sprite, Texture } from 'pixi.js'
-import { bounds, clamp, places, TAU, angle, dist, heroById, type Point } from './content'
+import { clamp, TAU, dist, heroById, type Point } from './content'
 import { colors } from './protocol'
 import type { Game } from './game'
+import { pose } from './poses'
+import { icon } from './icons'
 import { terrain } from './field'
 import { heroHeight, textures, waveTexture } from './sprites'
 
 export const el = (id: string) => document.getElementById(id)!
-export const color = [
-  '#ffe18a',
-  '#93efff',
-  '#a9ccff',
-  '#6cf8ad',
-  '#ffd857',
-  '#d99aff',
-  '#ff945a',
-  '#ff6d80',
-  '#b3c6e5',
-]
 type Ctx = CanvasRenderingContext2D
 export function textAt(
   c: Ctx,
@@ -34,54 +25,6 @@ export function textAt(
   c.strokeStyle = bg
   c.strokeText(text, Math.round(x), Math.round(y))
   c.fillText(text, Math.round(x), Math.round(y))
-}
-export function mapView(g: Game, canvas: HTMLCanvasElement, large = false) {
-  const c = canvas.getContext('2d')!,
-    w = canvas.width,
-    h = canvas.height
-  c.fillStyle = g.campus ? '#15223e' : '#152c3c'
-  c.fillRect(0, 0, w, h)
-  const X = (p: Point) => ((p.x / bounds.x + 1) * w) / 2,
-    Y = (p: Point) => ((p.y / bounds.y + 1) * h) / 2
-  c.fillStyle = '#314763'
-  for (const x of [0.16, 0.5, 0.84]) c.fillRect(x * w - w * 0.034, 0, w * 0.068, h)
-  for (const y of [0.19, 0.51, 0.87]) c.fillRect(0, y * h - h * 0.042, w, h * 0.084)
-  c.fillStyle = '#426491'
-  c.fillRect(w * 0.37, h * 0.4, w * 0.26, h * 0.2)
-  g.locations.forEach((p, i) => {
-    const x = X(p),
-      y = Y(p),
-      marked = g.target === i
-    c.fillStyle = marked ? '#fff' : g.sites[i] > g.elapsed ? '#556484' : color[i]
-    const r = large ? 6 : marked ? 5 : 3
-    c.fillRect(x - r, y - r, r * 2, r * 2)
-    if (large) textAt(c, places[i][0], x, y - 12, 19, color[i])
-    if (marked) {
-      c.strokeStyle = '#ffcb38'
-      c.lineWidth = 2
-      c.strokeRect(x - r - 3, y - r - 3, r * 2 + 6, r * 2 + 6)
-    }
-  })
-  if (g.boss) {
-    c.fillStyle = '#fe4363'
-    c.fillRect(X(g.boss) - 5, Y(g.boss) - 5, 10, 10)
-  }
-  for (const p of g.peers) {
-    if (p.id === g.self || p.down < 0) continue
-    const tint = p.down ? '#ff5468' : colors[p.id - 1]
-    circle(c, { x: X(p), y: Y(p) }, large ? 8 : 5, '#0b142e', 2, tint)
-    if (large) textAt(c, p.name, X(p), Y(p) - 14, 17, tint)
-  }
-  if (g.down < 0) return
-  const x = X(g.player),
-    y = Y(g.player)
-  c.fillStyle = '#071323'
-  c.fillRect(x - 6, y - 6, 12, 12)
-  c.fillStyle = '#fff'
-  c.fillRect(x - 4, y - 4, 8, 8)
-  c.fillStyle = '#39ffcb'
-  c.fillRect(x - 3, y - 3, 6, 6)
-  if (large) textAt(c, '你', x, y + 25, 19, '#69ffcf')
 }
 function circle(c: Ctx, p: Point, r: number, color: string, width = 2, fill?: string) {
   c.beginPath()
@@ -112,6 +55,13 @@ function ball(c: Ctx, x: number, y: number, r: number) {
 }
 
 export class Scene {
+  private projectiles: Record<string, HTMLCanvasElement> = {
+    paper: icon('paper'),
+    pen: icon('pen'),
+    chalk: icon('chalk'),
+    shoe: icon('shoe'),
+    medal: icon('medal'),
+  }
   private world = new Container()
   private ice = new ColorMatrixFilter()
   private icedSprite?: Sprite
@@ -120,7 +70,6 @@ export class Scene {
   private used = 0
   private canvas = el('paint') as HTMLCanvasElement
   private ctx = this.canvas.getContext('2d')!
-  private radar = el('radar') as HTMLCanvasElement
   private zoom = 1
   private playerCenter = { x: 0, y: 0 }
   private padX = 0
@@ -178,24 +127,45 @@ export class Scene {
     const s = this.put(Texture.WHITE, p.x, p.y + y, 7, 0.47, 0x030a22)
     s.width = w
   }
-  draw(g: Game) {
+  get portrait() {
+    return this.canvas.height > this.canvas.width * 1.12
+  }
+  direction(move: Point) {
+    return this.portrait ? { x: move.y, y: -move.x } : move
+  }
+  draw(game: Game) {
+    const w = this.canvas.width,
+      h = this.canvas.height,
+      vertical = this.portrait
+    const map = game.map
+    const z = (this.zoom = Math.min(
+      w / (2 * (vertical ? map.y : map.x) + 36),
+      h / (2 * (vertical ? map.x : map.y) + 104),
+    ))
+    this.padX = w / z / 2
+    this.padY = h / z / 2
+    const rotate = <T extends Point>(q: T) => ({ ...q, x: -q.y, y: q.x })
+    const spin = <T extends Point & { dir: number }>(q: T) => ({ ...rotate(q), dir: q.dir + Math.PI / 2 })
+    const g = vertical
+      ? Object.assign(Object.create(game) as Game, {
+          player: rotate(game.player),
+          peers: game.peers.map(rotate),
+          enemies: game.enemies.map(spin),
+          areas: game.areas.map(spin),
+          shots: game.shots.map(spin),
+          books: game.books.map(rotate),
+          waves: game.waves.map(rotate),
+          drops: game.drops.map(rotate),
+          effects: game.effects.map((f) => ({ ...rotate(f), to: f.to && rotate(f.to) })),
+        })
+      : game
+    this.floor.rotation = vertical ? Math.PI / 2 : 0
     const c = this.ctx,
       p = g.player,
       b = g.build,
-      z = this.zoom,
-      w = this.canvas.width,
-      h = this.canvas.height
-    const center = g.down < 0 ? (g.peers.find((p) => !p.down) ?? p) : p
-    const cam = {
-      x: clamp(
-        center.x,
-        -bounds.x + Math.min(150, this.padX * 0.34),
-        bounds.x - Math.min(150, this.padX * 0.34),
-      ),
-      y: clamp(center.y, -bounds.y + 110, bounds.y - 110),
-    }
-    const ox = Math.round(w / 2 - cam.x * z),
-      oy = Math.round(h / 2 - cam.y * z)
+      cam = { x: 0, y: 0 }
+    const ox = Math.round(w / 2),
+      oy = Math.round(h / 2)
     this.world.visible = true
     this.world.scale.set(z)
     this.world.position.set(ox, oy)
@@ -239,7 +209,7 @@ export class Scene {
       const dy = Math.max(0, Math.sin(t * 7 + e.phase)) * 4
       this.shadow(e, e.r * 2, e.r * 0.83)
       this.put(
-        'm' + e.kind,
+        e.kind === 10 ? 'boss' + g.campus : 'm' + e.kind,
         e.x,
         e.y - dy - (e.boss ? 12 : 0),
         high,
@@ -266,44 +236,92 @@ export class Scene {
       }
       if (e.marked > 0) circle(c, e, e.r + 5, '#ff99cf', 3)
     }
-    for (const peer of g.peers) {
-      if (peer.id === g.self || peer.down < 0 || !seen(peer)) continue
-      const h = heroById(peer.hero)
-      this.shadow(peer, 44, 27)
-      const mate = this.put(
-        h.id,
-        peer.x,
-        peer.y + 29 - (peer.moving ? Math.abs(Math.sin(peer.walk)) * 5 : 0),
-        heroHeight(h),
-        !peer.online || peer.down > 0 ? 0.55 : peer.invincible > 0 && Math.floor(t * 10) % 2 ? 0.65 : 1,
-        peer.down ? 0xff8080 : 0xffffff,
-        (peer.moving ? Math.sin(peer.walk) * 0.08 : 0) - peer.facing * peer.bark * 0.32,
+    const local = g.peers.find((peer) => peer.id === g.self)
+    const drawActor = (
+      point: Point,
+      id: string,
+      motion: Pick<
+        Game,
+        'walk' | 'pose' | 'moving' | 'aim' | 'shotAngle' | 'facing' | 'down' | 'invincible'
+      >,
+      tint: number,
+      online: boolean,
+    ) => {
+      const h = heroById(id),
+        phase = motion.pose
+      const dash = phase === 4
+      const walk = motion.moving && !dash && !motion.down
+      const step = walk ? Math.floor((motion.walk * 4) / Math.PI) % 8 : 0
+      const stride = walk ? Math.abs(Math.sin(motion.walk)) : 0
+      const shot = (phase === 2 || phase === 3) && h.style !== 'bark'
+      const heading = (shot ? motion.shotAngle : motion.aim) + (vertical ? Math.PI / 2 : 0)
+      const facing =
+        (shot || motion.moving) && Math.abs(Math.cos(heading)) > 0.06
+          ? Math.sign(Math.cos(heading))
+          : motion.facing
+      const jump = h.style === 'rebound' ? (phase === 2 ? 11 : phase === 3 ? 5 : 0) : 0
+      const lift = jump + (walk ? stride * 3 : Math.sin(t * 3) * 1.35)
+      const frame = pose(h, step, phase)
+      const rot = motion.down
+        ? 1.32
+        : dash
+          ? 0.34
+          : phase === 2
+            ? h.style === 'burst'
+              ? -0.12
+              : 0.13
+            : phase === 1
+              ? -0.07
+              : 0
+      const turn = facing * (h.art === 'scholar' ? -1 : 1)
+      if (motion.down >= 0) this.shadow(point, jump ? 32 : 44, 27)
+      const stamp = (back: number, alpha: number, color: number) => {
+        const sprite = this.put(
+          frame.texture,
+          point.x - back * Math.cos(heading),
+          point.y + 29 - lift - back * Math.sin(heading),
+          frame.height,
+          alpha,
+          color,
+          facing * rot,
+        )
+        sprite.anchor.set(frame.ax, frame.ay)
+        sprite.scale.x *= turn
+        return sprite
+      }
+      if (dash) {
+        stamp(62, 0.19, 0x32b9ff)
+        stamp(30, 0.38, 0x7effdf)
+      } else if (walk && stride > 0.6) {
+        c.fillStyle = '#ffefcc77'
+        c.fillRect(point.x - facing * (12 + stride * 13), point.y + 23 - stride * 3, 6, 4)
+        c.fillRect(point.x - facing * (15 + stride * 18), point.y + 18 - stride * 4, 3, 3)
+      }
+      return stamp(
+        0,
+        !online || motion.down ? 0.55 : motion.invincible > 0 && Math.floor(t * 10) % 2 ? 0.65 : 1,
+        motion.down ? 0xff8080 : tint,
       )
-      mate.anchor.set(h.art === 'scholar' ? 0.483 : h.art === 'hood' ? 0.65 : 0.5, 0.97)
-      mate.scale.x *= peer.facing * (h.art === 'scholar' ? -1 : 1)
     }
-    if (g.down >= 0) this.shadow(p, 44, 27)
-    const hero = this.put(
+    for (const peer of g.peers) {
+      if (peer.id !== g.self && peer.down >= 0 && seen(peer))
+        drawActor(peer, peer.hero, peer, 0xffffff, peer.online)
+    }
+    const hero = drawActor(
+      p,
       g.hero.id,
-      p.x,
-      p.y + 29 - (g.moving ? Math.abs(Math.sin(g.walk)) * 5 : Math.sin(t * 3) * 1.6),
-      heroHeight(g.hero) * (1 + b.talents[5] * 0.035),
-      g.invincible > 0 && Math.floor(t * 10) % 2 ? 0.6 : 1,
+      local ? { ...local, walk: g.walk, moving: g.moving, aim: g.moving ? g.aim : local.aim } : g,
       g.flash > 0 ? 0xff7659 : 0xffffff,
-      (g.moving ? Math.sin(g.walk) * 0.08 : 0) - g.facing * g.bark * 0.32,
+      true,
     )
     if (g.down < 0) hero.visible = false
-    else if (g.down > 0) {
-      hero.alpha = 0.55
-      hero.tint = 0xff8080
-    }
     const iced = g.profile.skin.includes(g.hero.id) ? hero : undefined
     if (this.icedSprite !== iced) {
       if (this.icedSprite) this.icedSprite.filters = null
       if (iced) iced.filters = [this.ice]
       this.icedSprite = iced
     }
-    if (iced) {
+    if (iced && g.down >= 0) {
       for (let j = 0; j < 5; j++) {
         const x = p.x + Math.sin(j * 3.1 + t * 1.8) * 30,
           y = p.y + 31 - ((t * 33 + 19 * j) % 78)
@@ -312,8 +330,6 @@ export class Scene {
         c.fillRect(x, y - 3, 2, 7)
       }
     }
-    hero.anchor.set(g.hero.art === 'scholar' ? 0.483 : g.hero.art === 'hood' ? 0.65 : 0.5, 0.97)
-    hero.scale.x *= g.facing * (g.hero.art === 'scholar' ? -1 : 1)
     if (b.frenzy > 0 || g.invincible > 0.95)
       circle(c, p, 39, g.invincible > 0.95 ? '#54ffac' : '#ffe064', 2, '#ffffaa15')
     for (const row of g.areas) {
@@ -338,8 +354,8 @@ export class Scene {
         beam(c, p, row, '#ffc6ed66', 3)
         circle(c, row, row.r, '#fd9ed1')
       } else {
-        circle(c, row, row.r, '#ffb1a9', 2, '#f72b5036')
-        circle(c, row, row.r * progress, '#ff405c', 4, '#ff31352b')
+        circle(c, row, row.r, '#ffb1a9', 2, '#f72b501c')
+        circle(c, row, row.r * progress, '#ff405c', 4, '#ff31351e')
         textAt(c, '!', row.x, row.y + (dist(row, p) < 40 ? -52 : 6), 23, '#fff')
       }
     }
@@ -347,17 +363,14 @@ export class Scene {
       if (!seen(s)) continue
       if (s.enemy) circle(c, s, 7, '#ffb764', 3, '#fb3458')
       else if (s.type === 'orb') this.put('orb', s.x, s.y, 9, 1, 0xffffff, s.dir)
-      else if (s.type === 'ball' || s.type === 'hoop') ball(c, s.x, s.y, 9)
-      else {
+      else if (s.type === 'homing') circle(c, s, 7, '#fff6a1', 2, '#2cf7ff')
+      else if (s.type === 'ball') ball(c, s.x, s.y, 9)
+      else if (this.projectiles[s.type]) {
         c.save()
+        c.imageSmoothingEnabled = false
         c.translate(s.x, s.y)
-        c.rotate(s.type === 'shoe' ? s.age * 17 : s.dir)
-        c.fillStyle = '#0f1531'
-        c.fillRect(-9, -5, 19, 11)
-        c.fillStyle = s.type === 'shoe' ? '#39d6fa' : '#fffcea'
-        c.fillRect(-8, -4, 17, 9)
-        c.fillStyle = s.type === 'shoe' ? '#285ab0' : '#e6ac6b'
-        c.fillRect(1, -4, 5, 9)
+        c.rotate(s.type === 'shoe' || s.type === 'medal' ? s.age * 17 : s.dir + Math.PI / 4)
+        c.drawImage(this.projectiles[s.type], -13, -13, 26, 26)
         c.restore()
       }
     }
@@ -399,46 +412,12 @@ export class Scene {
       }
     }
     c.globalAlpha = 1
-    if (g.campus) {
-      c.fillStyle = '#B6E7FF50'
-      for (let i = 0; i < 88; i++) {
-        const x = (i * 1847 + t * 134) % (w / z),
-          y = (i * 271 + t * 401) % (h / z)
-        c.fillRect(x + cam.x - this.padX, y + cam.y - this.padY, 1.5, 9)
-      }
-    }
     for (let i = this.used; i < this.pool.length; i++) this.pool[i].visible = false
-    for (const [i, site] of g.locations.entries()) {
-      if (i === 8 || !seen(site, 110)) continue
-      const left = g.sites[i] - t
-      const col = left > 0 ? '#a3adc4' : color[i]
-      const size = 26 + Math.sin(t * 3) * 2
-      circle(c, site, size, col, 2, col + '25')
-      textAt(c, left > 0 ? Math.ceil(left) + 's' : i === 7 ? '15:00' : '◆', site.x, site.y + 6, 16, col)
-      textAt(c, places[i][0], site.x, site.y - 36, 19, col)
-    }
     for (const peer of g.peers) {
       if (peer.down < 0) continue
       const mine = peer.id === g.self
       const point = mine ? p : peer
       const tint = peer.down ? '#ff6979' : colors[peer.id - 1]
-      if (!seen(point, -32)) {
-        if (!peer.down) continue
-        const dir = angle(cam, point)
-        const d = Math.min(
-          (this.padX - 64) / Math.abs(Math.cos(dir)),
-          (this.padY - 84) / Math.abs(Math.sin(dir)),
-        )
-        textAt(
-          c,
-          '救援 ' + Math.ceil(peer.down) + 's',
-          cam.x + d * Math.cos(dir),
-          cam.y + d * Math.sin(dir),
-          18,
-          tint,
-        )
-        continue
-      }
       const x = point.x,
         y = point.y - heroHeight(heroById(peer.hero)) + 21
       const name = peer.name.length > 6 ? peer.name.slice(0, 5) + '…' : peer.name
@@ -457,36 +436,6 @@ export class Scene {
       if (peer.down) circle(c, point, 84, tint, 2, '#ff707021')
       if (peer.message || (!mine && peer.phrase))
         textAt(c, peer.message || peer.phrase, x, y - 26, 16, '#ffe990')
-    }
-    // 目的地不在屏幕上时将方向和距离固定在视野内。
-    const destination = g.locations[g.target]
-    const target = destination ?? g.boss
-    if (target && !seen(target, -65)) {
-      const dir = angle(cam, target)
-      const d = Math.min(
-        (this.padX - 64) / Math.abs(Math.cos(dir)),
-        (this.padY - 84) / Math.abs(Math.sin(dir)),
-      )
-      const x = cam.x + Math.cos(dir) * d,
-        y = cam.y + Math.sin(dir) * d
-      c.save()
-      c.translate(x, y)
-      c.rotate(dir)
-      c.fillStyle = destination ? '#ffe564' : '#ff687d'
-      c.beginPath()
-      c.moveTo(16, 0)
-      c.lineTo(-9, 9)
-      c.lineTo(-9, -9)
-      c.fill()
-      c.restore()
-      textAt(
-        c,
-        (destination ? places[g.target][0] : '首领') + ' ' + Math.ceil(dist(target, p) / 10) + 'm',
-        x,
-        y + 26,
-        15,
-        '#fff3aa',
-      )
     }
     c.setTransform(1, 0, 0, 1, 0, 0)
     if (g.flash > 0) {
@@ -511,9 +460,8 @@ export class Scene {
     }
     bark.hidden = !g.bark
     if (g.bark) {
-      bark.style.left = x + (x > w * 0.56 ? -1 : 1) * Math.max(39, 52 * z) + 'px'
+      bark.style.left = clamp(x + g.facing * Math.max(39, 52 * z), 25, w - 25) + 'px'
       bark.style.top = y - (46 - g.bark * 40) * z + 'px'
     }
-    mapView(g, this.radar)
   }
 }

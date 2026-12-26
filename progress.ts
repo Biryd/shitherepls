@@ -3,7 +3,6 @@ import { heroes, medals, type Hero } from './content'
 export type Profile = {
   coins: number
   owned: string[]
-  perks: number[]
   kills: Record<string, number>
   quotes: string[]
   awards: number[]
@@ -13,13 +12,11 @@ export type Profile = {
   seen: string[]
   favorite: string
   skin: string[]
-  alt: string[]
 }
 const saveKey = 'campus.v1'
 export const fresh = (): Profile => ({
   coins: 0,
   owned: [],
-  perks: [0, 0, 0, 0],
   kills: {},
   quotes: [],
   awards: [],
@@ -29,21 +26,12 @@ export const fresh = (): Profile => ({
   seen: [],
   favorite: heroes[0].id,
   skin: [],
-  alt: [],
 })
 export let persistent = true
 export function readProfile(): Profile {
   try {
     const profile: Profile = { ...fresh(), ...JSON.parse(localStorage.getItem(saveKey) ?? '{}') }
-    for (const list of [
-      profile.owned,
-      profile.perks,
-      profile.quotes,
-      profile.awards,
-      profile.seen,
-      profile.skin,
-      profile.alt,
-    ])
+    for (const list of [profile.owned, profile.quotes, profile.awards, profile.seen, profile.skin])
       if (!Array.isArray(list)) return fresh()
     if (!profile.kills || typeof profile.kills !== 'object' || !Number.isFinite(profile.coins))
       return fresh()
@@ -67,52 +55,46 @@ export function buy(p: Profile, id: string, cost: number) {
   p.owned.push(id)
   return true
 }
-export const mastered = (p: Profile, h: Hero) => (p.kills[h.id] ?? 0) >= 150
-export const alternate = (p: Profile, h: Hero) => mastered(p, h) && p.alt.includes(h.id)
+
 export type RecordRun = {
   hero: Hero
   kills: number
   elapsed: number
-  money: number
   win: boolean
   bosses: number
   hard: boolean
-  visited: number
-  forms: string[]
+  cleared: number
+  main: number
+  legendary: boolean
   quotes: string[]
 }
-export function settle(p: Profile, run: RecordRun) {
-  const { hero, kills, elapsed, money, win, bosses, hard, visited, forms, quotes } = run
-  const before = p.kills[hero.id] ?? 0
-  p.kills[hero.id] = before + kills
-  p.best = Math.max(elapsed, p.best)
+export function settle(p: Profile, r: RecordRun) {
+  p.kills[r.hero.id] = (p.kills[r.hero.id] ?? 0) + r.kills
+  p.best = Math.max(p.best, r.elapsed)
   p.runs++
-  if (win) p.wins++
-  p.seen = [...new Set([...p.seen, ...forms])]
-  p.quotes = [...new Set([...p.quotes, ...quotes])]
+  if (r.win) p.wins++
+  p.quotes = [...new Set([...p.quotes, ...r.quotes])]
   const goals = [
-    kills >= 50,
-    visited >= 5,
-    forms.length > 0,
-    forms.includes('全校通报批评'),
-    bosses > 0,
-    win,
-    win && hard,
+    r.kills >= 50,
+    r.cleared >= 5,
+    r.legendary,
+    r.main >= 10,
+    r.bosses > 0,
+    r.win,
+    r.win && r.hard,
     Object.values(p.kills).filter((n) => n >= 100).length >= 2,
   ]
-  const newAwards: string[] = []
   let earned = Math.floor(
-    (kills / 8 + elapsed / 8 + money * 0.25 + bosses * 25 + (win ? 100 : 0)) * (hard ? 1.5 : 1),
+    (r.kills / 10 + r.cleared * 4 + r.bosses * 15 + (r.win ? 90 : 0)) * (r.hard ? 1.5 : 1),
   )
+  const newAwards: string[] = []
   goals.forEach((done, i) => {
     if (done && !p.awards.includes(i)) {
       p.awards.push(i)
       earned += medals[i][2]
-      newAwards.push(medals[i][0] + ' +' + medals[i][2])
+      newAwards.push(medals[i][0])
     }
   })
-  if (before < 150 && before + kills >= 150) newAwards.push('已解锁主动技能「' + hero.alternate + '」')
-  if (before < 500 && before + kills >= 500) newAwards.push('已解锁熟练进化')
   p.coins += earned
   return { earned, newAwards }
 }

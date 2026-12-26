@@ -1,277 +1,208 @@
-import {
-  courses,
-  keys,
-  passives,
-  recipes,
-  relics,
-  weapons,
-  type Weapon,
-  type Passive,
-  type Relic,
-  type Hero,
-} from './content'
-import { alternate, type Profile } from './progress'
-export type Option = { name: string; note: string; tag: string; apply: () => void; disabled?: boolean }
-export const opt = (
-  name: string,
-  note: string,
-  tag: string,
-  apply: () => void,
-  disabled = false,
-): Option => ({ name, note, tag, apply, disabled })
-export const masteryNames = { bark: '狗王降临', burst: '千机连弩', rebound: '篮下霸主' }
+import { cores, keys, pick, stats, weapons, type Hero, type Tag, type Weapon } from './content'
+export type Item = { id: Weapon; tier: number; locked?: boolean }
+export const pool = (h: Hero) =>
+  keys(weapons).filter((k) => weapons[k][1] === 'all' || weapons[k][1] === h.style)
+export const price = (item: Item) => Math.round(weapons[item.id][3] * [1, 1.85, 3.45, 6.6][item.tier])
+export const worth = (item: Item) => Math.floor(price(item) * 0.5)
+export type Funds = { money: number; xp: number }
 export class Build {
-  squadRate = 1
-  weapons: Partial<Record<Weapon, number>> = {}
-  items: Partial<Record<Passive, number>> = {}
-  relics: Relic[] = []
-  talents = [0, 0, 0, 0, 0, 0, 0]
-  forms: Record<string, string> = {}
-  history: string[] = []
   main = 1
-  bonusPower = 0
-  bonusLife = 0
-  hp: number
+  path = -1
+  gear: Item[] = []
+  offers: (Item | null)[] = []
+  ranks: number[] = stats.map(() => 0)
+  revision = 0
+  refreshes = 0
+  hp = 150
   frenzy = 0
-  fast = 0
-  grades = 0
-  skillCD = 0
   dashCD = 0
-  readonly style
-  readonly alt
-  readonly bond
-  constructor(
-    readonly hero: Hero,
-    readonly p: Profile,
-  ) {
-    this.style = hero.style
-    this.alt = alternate(p, hero)
-    this.bond = p.awards.includes(7)
-    this.hp = this.max
+  legendary = false
+  constructor(readonly hero: Hero) {}
+  get style() {
+    return this.hero.style
   }
-  item(k: Passive) {
-    return this.items[k] ?? 0
+  get core() {
+    return cores[this.style]
+  }
+  get title() {
+    return this.main === 10 ? this.core.levels[9].split(' · ')[0] : this.hero.weapon
+  }
+  get mainCost() {
+    return 12 + this.main * 6
+  }
+  get refreshCost() {
+    return 5 + this.refreshes * 3
+  }
+  count(tag: Tag) {
+    return this.gear.reduce(
+      (n, w) => n + (weapons[w.id][2] === tag ? (w.tier === 3 ? 2 : 1) : 0),
+      Number(this.core.tag === tag),
+    )
+  }
+  value(i: number) {
+    return this.ranks[i] * stats[i][1]
+  }
+  cost(i: number) {
+    return stats[i][2] + Math.ceil(this.ranks[i] * stats[i][2] * 0.76)
   }
   get max() {
+    return 150 + this.value(0) + (this.count('体育') >= 2 ? 20 : 0)
+  }
+  get moveBoost() {
+    return this.value(6) + (this.count('体育') >= 4 ? 15 : 0)
+  }
+  get speed() {
+    return 207 * (1 + this.moveBoost / 100)
+  }
+  get damage() {
     return (
-      Math.round(this.hero.hp * (this.style === 'bark' ? 1.3 : 1)) +
-      this.p.perks[0] * 8 +
-      this.talents[5] * 25 +
-      this.bonusLife
+      this.value(2) +
+      (this.count('声波') >= 4 ? 25 : 0) +
+      (this.count('科技') >= 4 ? 25 : 0) +
+      (this.style === 'burst'
+        ? this.moveBoost
+        : this.style === 'rebound'
+          ? Math.floor(this.max / 10) * 2
+          : 0)
     )
   }
   get power() {
-    return (this.hero.power + this.p.perks[1] + this.bonusPower) * (1 + 0.18 * this.item('pepper'))
-  }
-  get armor() {
-    return this.hero.defense + this.item('uniform') * 4 + this.talents[6] * 3
-  }
-  get speed() {
-    return (
-      this.hero.speed *
-      2.25 *
-      (this.style === 'bark' ? 0.9 : 1) *
-      (1 + 0.15 * this.item('shoes') + 0.03 * this.p.perks[2] + (this.fast > 0 ? 0.5 : 0))
-    )
-  }
-  get luck() {
-    return this.hero.luck + this.p.perks[3] * 4 + this.item('cheat') * 15
-  }
-  get crit() {
-    return (this.hero.crit + 8 * this.item('glasses') + (this.form === '精神攻击' ? 25 : 0)) / 100
-  }
-  get critical() {
-    return this.relics.includes('star') ? 2.4 : 1.5
-  }
-  get reach() {
-    return 1 + 0.18 * this.item('horn')
-  }
-  get pickup() {
-    return 98 + this.item('magnet') * 50
+    return 18 * (1 + this.damage / 100)
   }
   get rate() {
-    return (
-      this.squadRate * (1 + 0.15 * this.item('drink')) * (this.frenzy > 0 && this.style === 'bark' ? 3 : 1)
-    )
+    return 1 + (this.value(3) + (this.count('科技') >= 2 ? 10 : 0) + (this.frenzy > 0 ? 50 : 0)) / 100
   }
-  get form() {
-    return this.forms[this.style]
+  get crit() {
+    return (5 + this.value(4) + (this.count('学习') >= 4 ? 15 : 0)) / 100
   }
-  get title() {
-    return this.form ?? this.hero.weapon
+  get critical() {
+    return 1.5 + this.value(5) / 100
   }
-  get radius() {
-    return (
-      156 *
-      this.reach *
-      (1 + this.talents[0] * 0.2) *
-      (this.form === '全校广播' || this.form === '全校通报批评' ? 2 : 1)
-    )
+  get armor() {
+    return 4 + this.value(7) + (this.count('近战') >= 2 ? 3 : 0)
   }
-  get interval() {
-    const base = this.style === 'bark' ? 1.5 : this.style === 'burst' ? 0.37 : 0.83
-    const boost = ['狂犬模式', '无限笔芯', '狗王降临', '千机连弩', '篮下霸主'].includes(this.form) ? 2 : 1
-    return Math.max(0.105, (base * 0.85 ** this.talents[1]) / (boost * this.rate))
+  get reach() {
+    return 1 + (this.value(9) + (this.count('声波') >= 2 ? 10 : 0)) / 100
   }
-  get skill() {
-    return this.alt ? this.hero.alternate : this.hero.skill
+  get pickup() {
+    return 100 + this.value(10)
   }
-  get skillText() {
-    return this.alt ? '恢复 30% 生命，清除飞弹，获得 3 秒无敌。冷却 40 秒。' : this.hero.skillText
+  get luck() {
+    return this.value(11)
   }
-  get cooldown() {
-    return (
-      (this.alt ? 40 : this.style === 'bark' ? 45 : this.style === 'burst' ? 30 : 28) *
-      (this.relics.includes('clock') ? 0.7 : 1)
-    )
+  get drain() {
+    return (this.value(12) + (this.count('近战') >= 4 ? 5 : 0)) / 100
   }
   get dashTime() {
-    return this.style === 'burst' ? 2.1 : 2.8
+    return 3
   }
   heal(n: number) {
-    this.hp = Math.min(this.max, this.hp + Math.round(n))
+    this.hp = Math.min(this.max, this.hp + n)
   }
-  evolve(key: string, name: string) {
-    this.forms[key] = name
-    this.history.push(name)
-  }
-  evolutions() {
-    const result: Option[] = []
-    for (const [key, item, name, note] of recipes) {
-      if (this.forms[key] || !this.item(item)) continue
-      if (key === this.style ? this.main < 5 : (this.weapons[key as Weapon] ?? 0) < 4) continue
-      result.push(opt(name, note + ' · ' + passives[item][0], '进化', () => this.evolve(key, name)))
-    }
-    if (this.form === '全校广播' && this.weapons.gaze) {
-      result.unshift(
-        opt('全校通报批评', '保留广播，融合凝视。全屏冲击对被点名者造成三倍伤害。', '融合', () => {
-          this.evolve(this.style, '全校通报批评')
-          delete this.weapons.gaze
-          delete this.forms.gaze
-        }),
-      )
-    }
-    if (!this.form && this.main === 5 && (this.p.kills[this.hero.id] ?? 0) >= 500) {
-      result.push(
-        opt(
-          masteryNames[this.style],
-          this.style === 'bark' ? '连续三重巨型声波，连发凡尔赛语录' : '主武器射速翻倍，额外投射物 +3',
-          '熟练',
-          () => this.evolve(this.style, masteryNames[this.style]),
-        ),
-      )
-    }
-    return result
-  }
-  traits() {
-    if (this.style === 'bark') return courses
+  summary() {
     return [
-      ['远投训练', '射程 +20%'],
-      ['快速出手', '主武器间隔缩短 15%'],
-      ['多重发射', '主武器 +1 发'],
-      ['强力穿透', '额外穿透或弹射 1 次'],
-      ['震荡', '附加 0.4 秒眩晕'],
-      ['强健', '生命上限 +25'],
-      courses[6],
+      this.max,
+      this.value(1),
+      this.damage,
+      Math.round(this.rate * 100 - 100),
+      Math.round(this.crit * 100),
+      Math.round(this.critical * 100),
+      this.moveBoost,
+      this.armor,
+      this.value(8),
+      Math.round(this.reach * 100 - 100),
+      this.pickup,
+      this.luck,
+      Math.round(this.drain * 100),
     ]
   }
-  pool() {
-    const result: Option[] = []
-    if (this.main < 5)
-      result.push(
-        opt(
-          this.hero.weapon + ' Lv.' + (this.main + 1),
-          '主武器伤害提高 35% 初始值，5 级可进化',
-          '主武',
-          () => this.main++,
-        ),
-      )
-    this.traits().forEach(([name, note], i) => {
-      if (this.talents[i] >= [3, 4, 2, 3, 3, 3, 3][i]) return
-      result.push(
-        opt(name, note, '专属', () => {
-          this.talents[i]++
-          if (i === 5) this.heal(25)
-          if (i === 6) this.heal(20)
-        }),
-      )
+  private roll(wave: number) {
+    const allowed = pool(this.hero)
+    const exclusive = allowed.filter((k) => weapons[k][1] !== 'all')
+    this.offers = Array.from({ length: 6 }, (_, i) => {
+      if (this.offers[i]?.locked) return this.offers[i]
+      const r = Math.random() * 100 - this.luck * 0.1
+      const tier =
+        i === 0 ? 0 : wave >= 12 && r < 2 ? 3 : wave >= 6 && r < 8 ? 2 : wave >= 2 && r < 13 + wave ? 1 : 0
+      return { id: pick(i < 4 ? exclusive : allowed), tier }
     })
-    for (const k of keys(weapons)) {
-      const n = this.weapons[k] ?? 0
-      if (
-        n >= 4 ||
-        (!n && keys(this.weapons).length >= 4) ||
-        (k === 'gaze' && this.form === '全校通报批评')
-      )
-        continue
-      if (['radio', 'phone'].includes(k) && !this.p.owned.includes(k)) continue
-      const [name, note] = weapons[k]
-      result.push(
-        opt(
-          name + (n ? ' Lv.' + (n + 1) : ''),
-          note + (n ? '，伤害提升' : ''),
-          n ? '武器' : '新武器',
-          () => (this.weapons[k] = n + 1),
-        ),
-      )
-    }
-    for (const k of keys(passives)) {
-      const n = this.item(k)
-      if (n >= 3 || (!n && keys(this.items).length >= 5)) continue
-      const [name, note] = passives[k]
-      const targets = recipes
-        .filter(([w, p]) => p === k && !this.forms[w] && (w === this.style || this.weapons[w as Weapon]))
-        .map((row) => row[2])
-      result.push(
-        opt(
-          name + (n ? ' Lv.' + (n + 1) : ''),
-          note + (targets.length ? ' · 可合成' + targets.join(' / ') : ''),
-          targets.length ? '搭配' : '道具',
-          () => (this.items[k] = n + 1),
-        ),
-      )
-    }
-    return result
+    this.revision++
   }
-  supplies() {
-    return [
-      opt('急救包', '恢复 35% 生命', '补给', () => this.heal(this.max * 0.35)),
-      opt('力量训练', '攻击力 +3', '训练', () => (this.bonusPower += 3)),
-      opt('体能训练', '生命上限 +20，恢复 20 点', '训练', () => {
-        this.bonusLife += 20
-        this.heal(20)
-      }),
-    ]
+  stock(wave: number) {
+    this.refreshes = 0
+    this.roll(wave)
   }
-  relicChoices() {
-    if (this.relics.length >= 3) return []
-    return keys(relics)
-      .filter((k) => !this.relics.includes(k))
-      .map((k) => opt(relics[k][0], relics[k][1], '遗物', () => this.relics.push(k)))
+  match(item: Item, except = -1) {
+    return item.tier === 3
+      ? -1
+      : this.gear.findIndex((v, i) => i !== except && v.id === item.id && v.tier === item.tier)
   }
-  choices() {
-    const evo = this.evolutions()
-    const pool = this.pool()
-    const out: Option[] = []
-    function take(options: Option[]) {
-      if (!options.length || out.length >= 3) return
-      const o = options[Math.floor(Math.random() * options.length)]
-      out.push(o)
-      const i = pool.indexOf(o)
-      if (i !== -1) pool.splice(i, 1)
+  // Never take a price, quality or weapon ID from the browser.
+  trade(wallet: Funds, wave: number, op: string, i: number) {
+    if (!Number.isSafeInteger(i) || i < 0 || i >= stats.length) return false
+    const oldMax = this.max
+    const spend = (n: number) => {
+      if (wallet.money < n) return false
+      wallet.money -= n
+      return true
     }
-    // 同一主武器有互斥路线，候选同时出现时让玩家自行决定。
-    // 同时满足四条以上配方时，刷新也能抽到靠后的熟练进化。
-    if (evo.length > 3) evo.push(...evo.splice(0, Math.floor(Math.random() * evo.length)))
-    out.push(...evo.slice(0, 3))
-    if (this.main === 1 && keys(this.weapons).length === 0) take(pool.filter((o) => o.tag === '新武器'))
-    if (Math.random() < 0.015 + this.luck * 0.0015) take(this.relicChoices())
-    if (Math.random() < 0.55) take(pool.filter((o) => o.tag === '主武' || o.tag === '搭配'))
-    if (Math.random() < 0.6) take(pool.filter((o) => o.tag === '武器' || o.tag === '新武器'))
-    if (this.hp < this.max * 0.5 && Math.random() < 0.6) take([this.supplies()[0]])
-    while (out.length < 3 && pool.length) take(pool)
-    for (const o of this.supplies())
-      if (out.length < 3 && !out.some((row) => row.name === o.name)) out.push(o)
-    return out
+    const item = this.offers[i],
+      slot = this.gear[i]
+    switch (op) {
+      case 'stat':
+        if (this.ranks[i] >= stats[i][3] || wallet.xp < this.cost(i)) return false
+        wallet.xp -= this.cost(i)
+        this.ranks[i]++
+        break
+      case 'main':
+        if (this.main >= 10 || !spend(this.mainCost)) return false
+        this.main++
+        break
+      case 'path':
+        if (this.main < 4 || this.path >= 0 || i >= this.core.paths.length) return false
+        this.path = i
+        break
+      case 'refresh':
+        if (this.offers.every((w) => w?.locked) || !spend(this.refreshCost)) return false
+        this.refreshes++
+        this.roll(wave)
+        return true
+      case 'lock':
+        if (!item) return false
+        item.locked = !item.locked
+        break
+      case 'buy': {
+        if (!item) return false
+        const match = this.match(item)
+        if ((this.gear.length >= 5 && match < 0) || !spend(price(item))) return false
+        if (this.gear.length < 5) this.gear.push({ id: item.id, tier: item.tier })
+        else this.gear[match].tier++
+        this.offers[i] = null
+        break
+      }
+      case 'upgrade':
+        if (!slot || slot.tier >= 3 || !spend(price(slot))) return false
+        slot.tier++
+        break
+      case 'merge': {
+        if (!slot) return false
+        const other = this.match(slot, i)
+        if (other < 0) return false
+        slot.tier++
+        this.gear.splice(other, 1)
+        break
+      }
+      case 'sell':
+        if (!slot) return false
+        wallet.money += worth(slot)
+        this.gear.splice(i, 1)
+        break
+      default:
+        return false
+    }
+    if (this.gear.some((w) => w.tier === 3)) this.legendary = true
+    this.hp = Math.min(this.max, this.hp + Math.max(0, this.max - oldMax))
+    this.revision++
+    return true
   }
 }

@@ -1,261 +1,254 @@
 import test from 'node:test'
 import './coop.test'
 import assert from 'node:assert/strict'
-import { Game, timeline, milestones } from '../game'
-import { Build } from '../abilities'
+import { Game, stepPosition } from '../game'
+import { Build, pool, price, worth } from '../abilities'
 import { fresh, readProfile, save, buy } from '../progress'
-import { heroes, recipes, keys, weapons, type Weapon } from '../content'
+import { campuses, heroes, keys, weapons, duration, stats } from '../content'
 
-function game(id = 'scholar') {
-  const g = new Game(fresh(), id)
+const idle = { x: 0, y: 0 }
+function game(id = 'scholar', map = 0) {
+  const g = new Game(fresh(), id, map)
   g.enemies.length = 0
   g.nextSpawn = 9999
   return g
 }
-const idle = { x: 0, y: 0 }
-function advance(g: Game, n: number) {
-  for (let i = 0; i < n; i++) g.tick(idle, 0.05)
-}
-test('角色 ID 独立，配置可开局', () => {
-  const ids = new Set()
-  for (const h of heroes) {
-    assert.match(h.id, /^[a-z][a-z0-9-]*$/)
-    assert(!ids.has(h.id))
-    ids.add(h.id)
-    assert(h.quotes.length >= 2 && h.name && h.talent && h.skillText && h.bio)
-    const g = game(h.id)
-    assert(g.build.hp > 0 && g.build.interval > 0)
-    g.activate()
-    assert(g.build.skillCD > 0)
-    const cd = g.build.skillCD
-    g.activate()
-    assert.equal(g.build.skillCD, cd)
+test('角色有独立的主武器、天赋和专属副武器，商店只出现当前角色的武器和少量通用武器', () => {
+  assert.equal(new Set(heroes.map((h) => h.id)).size, heroes.length)
+  assert.equal(new Set(heroes.map((h) => h.style)).size, heroes.length)
+  assert.equal(new Set(heroes.map((h) => h.talent)).size, heroes.length)
+  for (const hero of heroes) {
+    const b = new Build(hero)
+    assert.equal(b.main, 1)
+    assert.equal(b.max, 150)
+    assert.equal(b.speed, 207)
+    assert.equal(b.core.levels.length, 10)
+    assert.equal(b.core.paths.length, 3)
+    assert.equal(pool(hero).filter((k) => weapons[k][1] === hero.style).length, 5)
+    assert.equal(pool(hero).filter((k) => weapons[k][1] === 'all').length, 3)
+    for (let i = 1; i <= 19; i++) {
+      b.stock(i)
+      assert.equal(b.offers.length, 6)
+      assert.ok(b.offers.every((o) => o && pool(hero).includes(o.id)))
+      assert.ok(b.offers.slice(0, 4).every((o) => o && weapons[o.id][1] === hero.style))
+    }
   }
 })
-test('声波每圈只击中一次，暴击以外金色波为双倍伤害，主动技能与闪避', () => {
-  const g = game()
-  assert.equal(g.build.hp, 195)
-  assert.equal(g.build.interval, 1.5)
-  const e = g.spawn(2, { x: 193, y: 0 })
-  e.speed = 0
-  e.hp = 100
-  g.build.grades = 3
-  g.nextFire = 0
-  advance(g, 8)
-  assert.equal(g.waves[0].radius, 234)
-  assert(g.waves[0].gold && g.phrase)
-  assert.equal(g.waves[0].power, 30)
-  const hp = e.hp
-  assert(hp < 100 && e.x > 193)
-  advance(g, 6)
-  assert.equal(e.hp, hp)
-  g.activate()
-  assert.equal(g.build.skillCD, 45)
-  assert.equal(g.build.interval, 0.5)
-  g.dash({ x: 1, y: 0 })
-  advance(g, 4)
-  assert(g.invincible > 0 && g.player.x > 145)
-})
-test('进化配方、互斥与融合后释放武器位', () => {
-  for (const [w, p, name] of recipes) {
-    const h = heroes.find((h) => h.style === w) ?? heroes[0]
-    const b = new Build(h, fresh())
-    if (b.style === w) b.main = 5
-    else b.weapons[w as Weapon] = 4
-    assert.equal(b.evolutions().length, 0)
-    b.items[p] = 1
-    const option = b.evolutions().find((o) => o.name === name)
-    assert(option)
-    option.apply()
-    assert.equal(b.forms[w], name)
-    assert.equal(b.evolutions().length, 0)
-  }
-  const b = new Build(heroes[0], fresh())
-  b.main = 5
-  b.items = { horn: 1, drink: 1, glasses: 1 }
-  assert.equal(b.evolutions().length, 3)
-  b.evolutions()[0].apply()
-  b.weapons.gaze = 1
-  b.evolutions()[0].apply()
-  assert.equal(b.title, '全校通报批评')
-  assert.equal(keys(b.weapons).length, 0)
-})
-test('装备槽上限和三选一，暂停时不会移动', () => {
-  const g = game()
-  g.xp = 4
-  advance(g, 1)
-  assert.equal(g.menu?.list.length, 3)
-  const saved = g.elapsed
-  advance(g, 8)
-  assert.equal(g.elapsed, saved)
-  g.choose(0)
-  const b = g.build
-  for (let i = 0; i < 100; i++) {
-    const opts = b.choices()
-    assert.equal(opts.length, 3)
-    assert.equal(new Set(opts.map((o) => o.name)).size, 3)
-    opts[0].apply()
-    assert(keys(b.weapons).length <= 4 && keys(b.items).length <= 5 && b.relics.length <= 3)
-  }
-})
-test('全部公共武器可在战斗生效', () => {
-  for (const key of keys(weapons)) {
-    const g = game()
+test('每把副武器实际命中敌人，逐项禁用主武器验证', () => {
+  for (const id of keys(weapons)) {
+    const g = game(heroes.find((h) => h.style === weapons[id][1])?.id)
     g.nextFire = 999
-    g.build.weapons[key] = 4
-    const e = g.spawn(2, { x: 70, y: 0 })
-    e.hp = 500
+    g.build.gear = [{ id, tier: 0 }]
+    const e = g.spawn(0, { x: 103, y: 0 })
     e.speed = 0
-    for (let i = 0; i < 6; i++) g.spawn(0, { x: 80 * Math.cos(i), y: 80 * Math.sin(i) })
-    advance(g, 16)
-    assert(g.kills > 0 || e.hp < 500, key)
+    for (let i = 0; i < 60 && !g.damageDone; i++) g.tick(idle, 1 / 30)
+    assert.ok(g.damageDone > 0, id)
   }
 })
-test('地点交互、商店购买、冷却和挑战奖励', () => {
-  for (let i = 0; i < 7; i++) {
-    const g = game()
-    g.money = 30
-    g.build.hp = 45
-    g.build.skillCD = 10
-    Object.assign(g.player, g.locations[i])
-    advance(g, 1)
-    g.interact()
-    assert(g.visited.has(i) && g.sites[i] > 0)
-    if (i === 0) assert(g.enemies[0].elite)
-    if (i === 1) assert(g.menu?.reroll)
-    if (i === 3) assert(g.build.hp > 45)
-    if (i === 4) {
-      g.choose(0)
-      assert.equal(g.money, 18)
-      assert(g.build.hp > 45)
-    }
-    if (i === 5) assert.equal(g.build.skillCD, 0)
-    if (i === 6) {
-      g.kills = 55
-      advance(g, 1)
-      assert.equal(g.menu?.list[0].tag, '遗物')
-    }
+test('主武器 4 级自选一次方向，满级不可扣款，也不能卖出主武器', () => {
+  for (const hero of heroes) {
+    const b = new Build(hero)
+    const purse = { money: 1000, xp: 0 }
+    const trade = (op: string, i = 0) => b.trade(purse, 5, op, i)
+    assert.equal(trade('sell'), false)
+    assert.equal(trade('path'), false)
+    while (b.main < 4) assert.ok(trade('main'))
+    assert.equal(trade('path', 3), false)
+    assert.ok(trade('path', 1))
+    assert.equal(trade('path', 2), false)
+    assert.equal(b.path, 1)
+    while (b.main < 10) assert.ok(trade('main'))
+    const money = purse.money
+    assert.equal(trade('main'), false)
+    assert.equal(purse.money, money)
   }
+})
+test('锁定跨刷新与过波，限五个副槽，合成、升阶、出售和羁绊', () => {
+  const b = new Build(heroes[0])
+  const purse = { money: 9999, xp: 0 }
+  const trade = (op: string, i = 0) => b.trade(purse, 7, op, i)
+  b.stock(6)
+  const first = b.offers[0]
+  assert.ok(trade('lock'))
+  assert.ok(trade('refresh'))
+  assert.equal(b.refreshCost, 8)
+  b.stock(7)
+  assert.equal(b.refreshCost, 5)
+  assert.equal(b.offers[0], first)
+  b.offers = Array.from({ length: 6 }, () => ({ id: 'horn', tier: 0 }))
+  for (let i = 0; i < 5; i++) assert.ok(trade('buy', i))
+  assert.equal(b.count('声波'), 6)
+  assert.equal(b.reach, 1.1)
+  assert.equal(b.damage, 25)
+  b.offers[0] = { id: 'shoe', tier: 0 }
+  const money = purse.money
+  assert.equal(trade('buy'), false)
+  assert.equal(purse.money, money)
+  assert.ok(trade('buy', 5))
+  assert.equal(b.gear.length, 5)
+  assert.equal(b.gear[0].tier, 1)
+  assert.equal(trade('merge'), false)
+  assert.ok(trade('merge', 2))
+  assert.ok(trade('merge'))
+  assert.equal(b.gear.length, 3)
+  assert.equal(b.gear[0].tier, 2)
+  const before = purse.money,
+    fee = price(b.gear[0])
+  assert.ok(trade('upgrade'))
+  assert.equal(b.legendary, true)
+  assert.equal(b.count('声波'), 5)
+  assert.equal(trade('upgrade'), false)
+  const back = worth(b.gear[0])
+  assert.ok(trade('sell'))
+  assert.equal(purse.money, before - fee + back)
+  assert.equal(b.gear.length, 2)
+})
+test('经验独立于金币，13 项属性逐级涨价且有上限', () => {
   const g = game()
-  for (let i = 0; i < 5; i++) g.triggerEvent(i)
-  assert.equal(g.challenge?.goal, 100)
-  assert(g.frenzy && g.build.fast && g.build.grades && g.queue.length)
-})
-test('精英、首领阶段与三个时间点，预警后造成伤害', () => {
-  for (const [phase, kind] of [
-    [2, 8],
-    [5, 9],
-    [7, 10],
-  ]) {
-    const g = game()
-    g.eventAt = milestones.length
-    g.phase = phase
-    g.elapsed = timeline[phase]
-    g.nextFire = 100
-    advance(g, 1)
-    const boss = g.boss!
-    assert.equal(boss.kind, kind)
-    boss.hp = boss.max * 0.48
-    boss.x = 175
-    boss.y = 0
-    boss.cd = 0
-    advance(g, 9)
-    assert(boss.second && (g.areas.length || g.shots.length))
-    advance(g, 28)
-    assert(g.build.hp < g.build.max)
-  }
-})
-test('存档读写、购买幂等、普通结算解锁与熟练度', () => {
-  let data = ''
-  Object.assign(globalThis, {
-    localStorage: { setItem: (_: string, v: string) => (data = v), getItem: () => data },
+  g.shop = true
+  g.xp = 1000000
+  assert.equal(stats.length, 13)
+  assert.equal(g.trade('main'), false)
+  stats.forEach(([, increment, , limit], i) => {
+    const old = g.build.cost(i)
+    for (let j = 0; j < limit; j++) assert.ok(g.trade('stat', i))
+    assert.ok(g.build.cost(i) > old)
+    assert.equal(g.build.value(i), limit * increment)
+    assert.equal(g.trade('stat', i), false)
   })
-  const g = game(),
-    p = g.profile
-  g.kills = 501
-  g.money = 200
-  g.elapsed = 300
-  g.speak(g.hero.quotes[0])
-  g.retire()
-  assert(p.coins >= 90 && p.kills.scholar === 501 && p.quotes.length)
-  const total = p.coins
-  g.retire()
-  assert.equal(total, p.coins)
-  assert(buy(p, 'hooper', 90))
-  assert(!buy(p, 'hooper', 90))
+  assert.equal(g.money, 0)
+  assert.equal(g.build.hp, g.build.max)
+  g.xp = 0
+  g.money = 999
+  assert.equal(g.trade('stat', 0), false)
+})
+test('峰峰声波群攻触发凡尔赛，蓝帽侠和阿篮的伤害随各自天赋提升', () => {
+  const g = game()
+  g.personalKills = 28
+  g.spawn(0, { x: 80, y: 0 })
+  g.spawn(0, { x: -80, y: 0 })
+  for (let i = 0; i < 18; i++) g.tick(idle, 1 / 30)
+  assert.equal(g.kills, 2)
+  assert.equal(g.build.rate, 1.5)
+  assert.equal(g.phrase, g.hero.quotes[0])
+  for (let i = 0; i < 160; i++) g.tick(idle, 1 / 30)
+  assert.equal(g.build.rate, 1)
+  const ranger = game('ranger').build
+  ranger.ranks[6] = 3
+  assert.equal(ranger.damage, 15)
+  const ace = game('hooper').build
+  ace.ranks[0] = 3
+  assert.equal(ace.damage, 36)
+})
+test('六个固定地图全程受边界和障碍物约束，闪避不能穿桌，地图终战各有首领', () => {
+  assert.equal(campuses.length, 6)
+  assert.equal(new Set(campuses.map((m) => m.boss)).size, 6)
+  for (const [i, m] of campuses.entries()) {
+    assert.equal(stepPosition(idle, i, 0, 1000).x, m.x - 15)
+    for (const b of m.blocks) {
+      const direction = b.y < 0 ? -1 : 1
+      const p = { x: b.x, y: b.y - direction * (b.h / 2 + 16) }
+      assert.equal(stepPosition(p, i, (direction * Math.PI) / 2, 28).y, p.y)
+    }
+    const g = game('scholar', i)
+    g.wave = 20
+    g.populate()
+    assert.ok(g.boss)
+    g.tick(idle, 1 / 30)
+    assert.ok(!g.win && !g.shop)
+    g.boss!.hp = 0
+    g.tick(idle, 1 / 30)
+    assert.equal(g.cleared, 20)
+    assert.ok(g.win && g.result)
+  }
+})
+test('过波清理、自动回收和暂停，10 波必须同时满足计时与首领条件', () => {
+  const g = game()
+  g.drops.push({ x: 330, y: 0, xp: 10, coins: 7 })
+  g.waveTime = 19.99
+  g.tick(idle, 1 / 30)
+  assert.equal(g.drops.length, 0)
+  assert.equal(g.money, 24)
+  assert.equal(g.xp, 15)
+  const t = g.elapsed
+  g.tick(idle, 1)
+  assert.equal(g.elapsed, t)
+  g.advance()
+  assert.equal(g.wave, 2)
+  assert.equal(g.money, 24)
+  for (const late of [false, true]) {
+    const a = game()
+    a.wave = 10
+    a.populate()
+    if (late) a.waveTime = 45
+    else a.boss!.hp = 0
+    a.tick(idle, 1 / 30)
+    assert.equal(a.shop, false)
+    a.waveTime = 45
+    if (late) a.boss!.hp = 0
+    a.tick(idle, 1 / 30)
+    assert.ok(a.shop)
+  }
+})
+test('旧存档保留解锁、校徽和外观，局外属性不进入战斗', (t) => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  let saved = JSON.stringify({ ...fresh(), coins: 150, skin: ['scholar'], perks: { hp: 99 } })
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: () => saved, setItem: (_: string, s: string) => (saved = s) },
+  })
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'localStorage', original)
+    else Reflect.deleteProperty(globalThis, 'localStorage')
+  })
+  const p = readProfile()
+  assert.ok(buy(p, 'hooper', 90))
+  assert.equal(buy(p, 'hooper', 90), false)
   save(p)
-  const q = readProfile()
-  assert.deepEqual(q, p)
-  q.alt = ['scholar']
-  const b = new Build(g.hero, q)
-  b.main = 5
-  assert(b.alt && b.evolutions().some((o) => o.name === '狗王降临'))
+  const g = new Game(readProfile(), 'scholar')
+  assert.equal(g.build.max, 150)
+  assert.equal(g.profile.coins, 60)
+  assert.deepEqual(g.profile.skin, ['scholar'])
+  assert.deepEqual(g.profile.owned, ['hooper'])
+  assert.equal(g.money, 0)
+  g.retire()
+  g.retire()
+  assert.equal(g.profile.runs, 1)
 })
-test('免死、阵亡和重开不会继承局内道具', () => {
-  const g = game()
-  g.build.hp = 1
-  g.build.relics = ['ticket']
-  g.spawn(0, idle)
-  advance(g, 1)
-  assert(g.build.hp > 1 && !g.result)
-  assert.equal(g.build.relics.length, 0)
-  g.invincible = 0
-  g.build.hp = 1
-  g.spawn(0, idle)
-  advance(g, 1)
-  assert(g.result && !g.win)
-  const again = new Game(g.profile, g.hero.id)
-  assert.equal(again.level, 1)
-  assert.equal(again.money, 0)
-})
-test('最后一击才通关，解锁重点班', () => {
-  const g = game()
-  g.phase = 7
-  g.eventAt = milestones.length
-  g.elapsed = 900
-  advance(g, 1)
-  assert(!g.win)
-  const boss = g.boss!
-  Object.assign(boss, { x: 88, y: 0, hp: 1 })
-  g.activate()
-  assert(g.win && g.profile.wins === 1 && g.result && g.profile.awards.includes(5))
-})
-test('从零开始通过完整时间轴，覆盖三场首领战和结算', () => {
-  const rnd = Math.random
-  let seed = 9325
-  Math.random = () => {
+test('从零开始模拟 20 波，使用真实收益加点和买装备，19 次整备后胜利', (t) => {
+  let seed = 1874
+  t.mock.method(Math, 'random', () => {
     seed = (seed * 16807) % 2147483647
     return seed / 2147483647
-  }
-  try {
-    const g = new Game(fresh(), 'scholar')
-    const order = ['融合', '进化', '主武', '新武器', '搭配', '专属', '武器', '道具']
-    const rank = (o: { tag: string }) =>
-      o.tag === '补给' && g.build.hp < g.build.max * 0.4 ? -5 : order.indexOf(o.tag)
-    for (let i = 0; i < 30000 && !g.result; i++) {
-      if (g.menu) {
-        const choices = g.menu.list
-        const best = [...choices].sort((a, b) => rank(a) - rank(b))[0]
-        g.choose(choices.indexOf(best))
-        continue
-      }
-      if (!g.build.skillCD) g.activate()
-      const a = g.elapsed * 0.69
-      const move = { x: Math.cos(a), y: Math.sin(a) }
-      if (
-        g.areas.some(
-          (z) => z.type === 'fire' && z.life < 0.26 && Math.hypot(g.player.x - z.x, g.player.y - z.y) < 60,
-        )
-      )
-        g.dash(move)
-      g.tick(move, 0.05)
+  })
+  const g = new Game(fresh(), 'scholar')
+  const shops: number[] = []
+  const dt = 1 / 30
+  for (let j = 0; j < 33000 && !g.result; j++) {
+    if (g.shop) {
+      shops.push(g.wave)
+      assert.ok(g.waveTime + 1e-5 >= duration(g.wave))
+      g.trade('main')
+      g.trade('path', 0)
+      for (let i = 0; i < 4; i++) for (const k of [2, 3, 0, 1, 7, 4, 12, 8, 9, 6]) g.trade('stat', k)
+      if (g.build.gear.length < 5 && g.money > 20) g.trade('buy', 0)
+      for (let i = 0; i < 5; i++) if (g.money > 45) g.trade('upgrade', i)
+      g.advance()
+      if (g.wave === 5 || g.wave === 15)
+        assert.equal(g.enemies.filter((e) => e.elite).length, g.wave === 5 ? 1 : 2)
+      if (g.wave === 10 || g.wave === 20) assert.ok(g.boss)
+    } else {
+      g.tick({ x: Math.cos(g.elapsed * 0.93), y: Math.sin(g.elapsed * 0.93) }, dt)
       g.sound.length = 0
     }
-    assert(g.win && g.elapsed >= 900 && g.result && g.bosses === 3)
-    assert.equal(g.phase, timeline.length)
-    assert.equal(g.eventAt, milestones.length)
-    assert(g.build.history.length > 0)
-  } finally {
-    Math.random = rnd
   }
+  assert.deepEqual(
+    shops,
+    Array.from({ length: 19 }, (_, i) => i + 1),
+  )
+  assert.equal(g.win, true)
+  assert.equal(g.profile.wins, 1)
+  assert.equal(g.bosses, 2)
+  assert.equal(g.cleared, 20)
+  assert.equal(g.build.main, 10)
 })

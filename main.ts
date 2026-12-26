@@ -15,7 +15,8 @@ const arena = el('arena')
 const lobby = el('lobby')
 const start = el('start') as HTMLButtonElement
 const keys = new Set<string>()
-let pointer: { id: number; x: number; y: number } | undefined
+const stick = el('stick')
+let pointer: { id: number; x: number; y: number; origin?: { x: number; y: number } } | undefined
 const app = new Application()
 const profile = readProfile()
 let game: Game | undefined
@@ -25,14 +26,19 @@ let online: Multiplayer
 function release() {
   keys.clear()
   pointer = undefined
+  stick.hidden = true
 }
 function move() {
   const key = (a: string, b: string) => Number(keys.has(a) || keys.has(b))
   const x = key('KeyD', 'ArrowRight') - key('KeyA', 'ArrowLeft'),
     y = key('KeyS', 'ArrowDown') - key('KeyW', 'ArrowUp')
-  if (x || y || !pointer) return { x, y }
-  const target = scene.offset(pointer.x, pointer.y)
-  return Math.hypot(target.x, target.y) < 12 ? { x: 0, y: 0 } : target
+  if (x || y || !pointer) return scene.direction({ x, y })
+  const target = pointer.origin
+    ? { x: pointer.x - pointer.origin.x, y: pointer.y - pointer.origin.y }
+    : scene.offset(pointer.x, pointer.y)
+  return Math.hypot(target.x, target.y) < (pointer.origin ? 6 : 12)
+    ? { x: 0, y: 0 }
+    : scene.direction(target)
 }
 function home() {
   release()
@@ -100,9 +106,6 @@ function onKey(e: KeyboardEvent) {
     case 'KeyP':
       pause()
       return
-    case 'KeyM':
-      menus.map(game)
-      return
     case 'KeyI':
       menus.bag(game)
       return
@@ -111,15 +114,6 @@ function onKey(e: KeyboardEvent) {
     case 'ShiftRight':
       if (online.game) online.act('dash', move())
       else game.dash(move())
-      return
-    case 'KeyQ':
-      if (online.game) online.act('skill', move())
-      else game.activate()
-      return
-    case 'KeyE':
-      if (online.game) online.act('use', move())
-      else game.interact()
-      if (game.menu) menus.follow(game)
       return
     default:
       keys.add(e.code)
@@ -157,15 +151,13 @@ async function main() {
   const click = (id: string, act: (g: Game) => void) => {
     const run = () => {
       if (!game || panel.open) return
-      if (online.game && (id === 'use' || id === 'dash' || id === 'active'))
-        online.act(id === 'active' ? 'skill' : id, move())
+      if (online.game && id === 'dash') online.act('dash', move())
       else act(game)
-      if (game.menu || game.result) menus.follow(game)
       el(id).blur()
     }
     el(id).onclick = run
     // 第二根手指通常没有 click。技能直接响应按下，冷却会挡住合成的重复点击。
-    if (id === 'dash' || id === 'active')
+    if (id === 'dash')
       el(id).onpointerdown = (e) => {
         if (e.pointerType === 'touch') {
           e.preventDefault()
@@ -174,14 +166,26 @@ async function main() {
       }
   }
   click('pause', () => pause())
-  click('minimap', (g) => menus.map(g))
   click('inventory', (g) => menus.bag(g))
-  click('use', (g) => g.interact())
   click('dash', (g) => g.dash(move()))
-  click('active', (g) => g.activate())
   function track(e: PointerEvent) {
     const box = app.canvas.getBoundingClientRect()
-    pointer = { id: e.pointerId, x: e.clientX - box.left, y: e.clientY - box.top }
+    const x = e.clientX - box.left,
+      y = e.clientY - box.top
+    const origin = e.pointerType === 'touch' ? (pointer?.origin ?? { x, y }) : undefined
+    pointer = { id: e.pointerId, x, y, origin }
+    if (origin) {
+      stick.hidden = false
+      stick.style.left = origin.x + 'px'
+      stick.style.top = origin.y + 'px'
+      const dx = x - origin.x,
+        dy = y - origin.y,
+        factor = 32 / Math.max(32, Math.hypot(dx, dy))
+      stick.firstElementChild!.setAttribute(
+        'style',
+        'transform:translate(' + dx * factor + 'px,' + dy * factor + 'px)',
+      )
+    }
   }
   app.canvas.onpointerdown = (e) => {
     if (!game || panel.open || pointer || e.button !== 0) return
@@ -192,7 +196,10 @@ async function main() {
     if (pointer?.id === e.pointerId) track(e)
   }
   app.canvas.onlostpointercapture = (e) => {
-    if (pointer?.id === e.pointerId) pointer = undefined
+    if (pointer?.id === e.pointerId) {
+      pointer = undefined
+      stick.hidden = true
+    }
   }
   app.ticker.add((ticker) => {
     if (!game) return
@@ -210,7 +217,7 @@ async function main() {
     const g = game
     let left = Math.min(0.12, ticker.deltaMS / 1000)
     const input = move()
-    while (left > 0.00001 && !g.result && !g.menu) {
+    while (left > 0.00001 && !g.result && !g.shop) {
       const dt = Math.min(0.03334, left)
       g.tick(input, dt)
       left -= dt
@@ -219,9 +226,10 @@ async function main() {
     g.sound.length = 0
     scene.draw(g)
     display(g)
-    if (g.result || g.menu) {
+    if (g.result || g.shop) {
       release()
-      menus.follow(g)
+      if (g.result) end(g)
+      else menus.shop(g)
     }
   })
 }

@@ -60,44 +60,6 @@ test('六位房号，拒绝冒名、第五人、未准备或非房主开局，�
   players[2].emit('start')
   assert.equal(room.stage, 'room')
 })
-test('服务端控制速度和技能，单一怪物池，共享拾取与暂停，队员独立选择和超时', () => {
-  const { room, players, hall, begin } = party()
-  begin()
-  const [a, b] = room.games
-  const run = room.run
-  assert.equal(a.enemies, b.enemies)
-  const x = a.player.x
-  players[0].emit('move', { run, x: 100, y: 0, seq: 2 })
-  hall.tick(start + 34)
-  assert.equal(a.player.x, x)
-  players[0].emit('move', { run, x: 1, y: 0, seq: 3 })
-  hall.tick(start + 67)
-  assert.ok(a.player.x > x && a.player.x - x < 10)
-  assert.equal(a.build.squadRate, 1.2)
-  assert.equal(b.build.squadRate, 1.2)
-  players[0].emit('skill', { run })
-  assert.ok(a.build.skillCD > 0)
-  a.drops.push({ ...a.player, xp: 4, coins: 2 })
-  for (let i = 3; i <= 10; i++) hall.tick(start + i * 34)
-  assert.equal(a.money, 2)
-  assert.equal(b.money, 2)
-  assert.equal(b.level, 2)
-  assert.equal(a.level, 2)
-  const last = players[0].messages.at(-1) as Frame
-  assert.equal(last.wait, 15)
-  assert.ok(!JSON.stringify(last).includes(room.clients[1].token))
-  const before = a.elapsed
-  players[0].emit('choose', { run, version: 999, n: 0 })
-  assert.ok(a.menu)
-  players[0].emit('choose', { run, version: last.menu!.version, n: 0 }, start + 350)
-  assert.equal(a.menu, undefined)
-  assert.ok(b.menu)
-  hall.tick(start + 16000)
-  assert.equal(b.menu, undefined)
-  assert.equal(a.elapsed, before)
-  hall.tick(start + 16033)
-  assert.ok(a.elapsed > before)
-})
 test('同一席位断线后凭个人票据恢复，过期释放，战斗中禁止新加入', () => {
   const { room, players, client, hall, code, begin } = party()
   begin()
@@ -150,63 +112,6 @@ test('倒地救援需连续靠近 3 秒，超时进入观战，全倒地触发�
   assert.equal(room.stage, 'room')
   begin()
   assert.equal(room.games[0].down, 0)
-})
-test('声波共振、四人合击、全队共享首领和胜利结算', () => {
-  const { room, players, hall, begin } = party(4, 'scholar')
-  begin()
-  const g = room.games[0]
-  for (const p of room.games) {
-    p.waves.push({ ...p.player, age: 0.2, radius: 160, gold: false, power: 25, hit: new Set() })
-    p.elapsed = 29.99
-  }
-  hall.tick(start + 34)
-  assert.ok(g.waves.some((w) => w.resonated))
-  assert.ok(room.games.every((p) => p.banner.includes('交响曲')))
-  const boss = g.spawn(10, { x: 0, y: 0 })
-  assert.ok(room.games.every((p) => p.boss === boss))
-  boss.hp = 1
-  for (let i = 2; i <= 50 && room.playing; i++) hall.tick(start + i * 34)
-  assert.equal(room.stage, 'end')
-  for (const p of players) {
-    const final = p.messages.at(-1)!
-    assert.ok(final.type === 'end' && final.win && final.bosses === 1 && final.scores.length === 4)
-  }
-})
-test('声波触发队友的篮球，神秘小卖部超时不扣血，队友能在房主离场后继续战斗', () => {
-  const { room, players, hall, begin } = party(2, 'hooper')
-  begin()
-  const [a, b] = room.games
-  b.activate()
-  a.waves.push({ ...b.player, age: 0, radius: 160, gold: false, power: 25, hit: new Set() })
-  hall.tick(start + 34)
-  assert.ok(b.shots.some((shot) => shot.resonated))
-  a.triggerEvent(3)
-  hall.tick(start + 68)
-  assert.ok(a.menu && b.menu)
-  hall.tick(start + 15200)
-  assert.equal(b.build.hp, b.build.max)
-  assert.equal(a.menu, undefined)
-  players[0].emit('leave', {}, start + 15205)
-  assert.equal(room.owner, 2)
-  const x = b.player.x
-  players[1].emit('move', { x: 1, y: 0, run: room.run, seq: 1 }, start + 15210)
-  hall.tick(start + 15234)
-  assert.ok(b.player.x > x)
-  assert.equal(room.stage, 'battle')
-})
-test('战斗每个服务器步都同步，升级立刻通知并降低暂停时的发送频率', () => {
-  const { room, players, hall, begin } = party()
-  begin()
-  const states = () => players[0].messages.filter((m) => m.type === 'state')
-  const baseline = states().length
-  for (let i = 1; i <= 30; i++) hall.tick(start + (i * 1000) / 30)
-  assert.equal(states().length - baseline, 30)
-  room.games[0].xp = 4
-  hall.tick(start + 1033)
-  assert.equal(states().at(-1)!.wait, 15)
-  const paused = states().length
-  for (let i = 32; i <= 39; i++) hall.tick(start + (i * 1000) / 30)
-  assert.equal(states().length, paused)
 })
 test('快照之间连续走路、播放声波与伤害动画，暂停、断流、重连不漂移', () => {
   const { room, players, hall, begin } = party()
@@ -263,4 +168,126 @@ test('弹道和拾取物按标识平滑移动，数组重排不串位', () => {
   for (let i = 1; i <= 5; i++) playback.render(view, { x: 0, y: 0 }, 1 / 60, 70 + 16 * i)
   assert.equal(view.shots.length, 1)
   assert.equal(view.shots[0].x, 30)
+})
+
+test('共享战场、结算拾取和复活，独立消费且拒绝旧的或越权的商店操作', () => {
+  const { room, players, hall, begin } = party()
+  players[0].emit('config', { campus: 5, hard: false })
+  begin()
+  const [a, b] = room.games,
+    [host, friend] = players
+  const run = room.run
+  assert.equal(b.campus, 5)
+  assert.equal(a.enemies, b.enemies)
+  a.drops.push({ x: 300, y: 200, xp: 35, coins: 66 })
+  b.down = -1
+  b.build.hp = 0
+  const move = { run, seq: 1, x: 1, y: 1 }
+  const before = { ...a.player }
+  host.emit('move', move)
+  hall.tick(start + 34)
+  assert.ok(Math.hypot(before.x - a.player.x, before.y - a.player.y) <= a.build.speed / 30 + 1e-5)
+  assert.equal(a.trade('stat', 0), false)
+  a.waveTime = b.waveTime = 19.99
+  hall.tick(start + 68)
+  assert.ok(a.shop && b.shop && b.alive)
+  assert.equal(b.build.hp, b.build.max)
+  assert.equal(b.xp, 40)
+  assert.equal(a.money, b.money)
+  const data = { run, wave: 1, revision: a.build.revision, op: 'stat', i: 0 }
+  host.emit('trade', { ...data, revision: 0 })
+  host.emit('trade', { ...data, wave: 2 })
+  host.emit('trade', { ...data, i: -1 })
+  host.emit('trade', { ...data, run: 'old' })
+  assert.equal(a.xp, 40)
+  host.emit('trade', data)
+  host.emit('trade', data)
+  assert.equal(a.xp, 35)
+  assert.equal(b.xp, 40)
+  const id = b.build.offers[0]!.id
+  friend.emit('trade', { ...data, op: 'buy', id: 'spoof', price: 0 })
+  assert.equal(b.build.gear[0].id, id)
+  assert.ok(b.money < a.money)
+  assert.equal(a.build.gear.length, 0)
+  const next = { run, wave: 1, revision: 2, ready: true }
+  host.emit('next', next)
+  host.emit('trade', { ...data, revision: 2 })
+  hall.tick(start + 102)
+  assert.equal(a.xp, 35)
+  assert.ok(a.shop)
+  friend.emit('next', next)
+  hall.tick(start + 136)
+  assert.ok(!a.shop && !b.shop)
+  assert.equal(a.wave, 2)
+  assert.equal(b.wave, 2)
+  assert.equal(b.build.gear[0].id, id)
+  assert.equal(a.build.hp, 160)
+})
+test('战斗按每秒 30 帧同步，整备降频、断线重连保留商品，60 秒超时自动出发', () => {
+  const { room, players, hall, begin, client, code } = party()
+  begin()
+  const [a, b] = room.games
+  const n = players[1].messages.length
+  for (let i = 1; i <= 30; i++) hall.tick(start + i * 33)
+  assert.equal(players[1].messages.length, n + 30)
+  a.waveTime = b.waveTime = 19.99
+  hall.tick(start + 1000)
+  assert.equal(players[1].messages.at(-1)?.wait, 60)
+  const count = players[1].messages.length
+  for (let i = 1; i <= 30; i++) hall.tick(start + 1000 + i * 33)
+  assert.equal(players[1].messages.length - count, 2)
+  hall.close(players[0].link, start + 2000)
+  const restored = client()
+  restored.emit('resume', { code, token: room.clients[0].token }, start + 3000)
+  const f = restored.messages.at(-1) as Frame
+  assert.deepEqual(f.build.offers, a.build.offers)
+  hall.tick(start + 60999)
+  assert.equal(a.wave, 1)
+  hall.tick(start + 61000)
+  assert.equal(a.wave, 2)
+  assert.equal(b.wave, 2)
+  assert.equal(a.build.gear.length, 0)
+})
+test('房主主动离场后其余人仍能进入下一波，胜利按整个队伍结算', () => {
+  const { room, players, hall, begin } = party(4)
+  begin()
+  players[0].emit('leave')
+  for (const g of room.games) g.waveTime = 19.99
+  hall.tick(start + 34)
+  for (const p of players.slice(1)) p.emit('next', { run: room.run, wave: 1, revision: 1, ready: true })
+  hall.tick(start + 68)
+  assert.equal(room.games[1].wave, 2)
+  for (const g of room.games) g.wave = 20
+  const g = room.games[0]
+  g.enemies.length = 0
+  g.populate()
+  assert.ok(g.boss)
+  hall.tick(start + 102)
+  assert.equal(room.stage, 'battle')
+  g.boss!.hp = 0
+  hall.tick(start + 136)
+  assert.equal(room.stage, 'end')
+  for (const p of players.slice(1)) {
+    const msg = p.messages.at(-1)
+    assert.ok(msg?.type === 'end' && msg.win && msg.cleared === 20)
+  }
+})
+test('队友看到与本机一致的攻击和闪避动作，过波后收起动作', () => {
+  const { room, players, hall, begin } = party()
+  begin()
+  const [g, mate] = room.games
+  g.spawn(0, { x: 100, y: 0 })
+  for (let i = 1; i <= 6; i++) hall.tick(start + 34 * i)
+  const f = players[1].messages.at(-1) as Frame
+  assert.equal(f.peers[0].pose, 2)
+  assert.equal(f.peers[1].pose, 2)
+  assert.equal(f.peers[1].shotAngle, 0)
+  players[0].emit('dash', { run: room.run })
+  hall.tick(start + 238)
+  assert.equal((players[1].messages.at(-1) as Frame).peers[0].pose, 4)
+  g.waveTime = mate.waveTime = 19.99
+  hall.tick(start + 272)
+  for (const p of players) p.emit('next', { run: room.run, revision: 1, wave: 1, ready: true })
+  hall.tick(start + 306)
+  assert.ok((players[1].messages.at(-1) as Frame).peers.every((p) => !p.pose))
 })

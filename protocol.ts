@@ -1,4 +1,4 @@
-import type { Game, Menu, Sound } from './game'
+import type { Game, Sound } from './game'
 import type { Point } from './content'
 
 export const emotes = ['集合！', '救救我！', '跟我走', '干得漂亮！']
@@ -30,6 +30,9 @@ export type Peer = Seat &
     moving: boolean
     facing: number
     phrase: string
+    pose: Game['pose']
+    aim: number
+    shotAngle: number
     bark: number
     invincible: number
   }
@@ -48,19 +51,12 @@ export type Result = {
   duration: number
   bosses: number
   total: number
-  visited: number
-  money: number
-  forms: string[]
+  cleared: number
+  main: number
+  legendary: boolean
   quotes: string[]
   scores: Summary[]
   hard: boolean
-}
-export type WireMenu = {
-  version: number
-  title: string
-  sub: string
-  reroll?: boolean
-  list: Omit<Menu['list'][number], 'apply'>[]
 }
 export type Incoming =
   | RoomInfo
@@ -93,6 +89,9 @@ export function actor(g: Game, s: Seat): Peer {
     moving: g.moving,
     facing: g.facing,
     phrase: g.speech > 0 ? g.phrase : '',
+    pose: g.pose,
+    aim: ms(g.aim),
+    shotAngle: ms(g.shotAngle),
     bark: ms(g.bark),
     invincible: ms(g.invincible),
   }
@@ -100,7 +99,6 @@ export function actor(g: Game, s: Seat): Peer {
 export function snapshot(
   g: Game,
   peers: Peer[],
-  menu: WireMenu | undefined,
   wait: number,
   run: string,
   ack: number,
@@ -109,9 +107,7 @@ export function snapshot(
   const b = g.build,
     team = g.party,
     world = team[0]
-  const camera = g.down < 0 ? (team.find((m) => m.alive) ?? g) : g
-  const near = (p: Point) => Math.abs(p.x - camera.player.x) < 820 && Math.abs(p.y - camera.player.y) < 700
-  const sounds: Sound[] = team.flatMap((m) => (near(m.player) ? m.sound : []))
+  const sounds: Sound[] = g.shop ? g.sound : team.flatMap((m) => m.sound)
   const notice = world.notice > 0 && world !== g && (!g.notice || world.notice > g.notice) ? world : g
   return {
     type: 'state' as const,
@@ -121,33 +117,25 @@ export function snapshot(
     campus: g.campus,
     hard: g.hard,
     peers,
-    menu,
     wait,
     sounds: [...new Set(sounds)],
     player: { x: ms(g.player.x), y: ms(g.player.y) },
     dash: g.dashing > 0 ? { left: g.dashing, dir: g.aim } : undefined,
     state: {
       elapsed: round(g.elapsed * 1000) / 1000,
-      level: g.level,
+      wave: g.wave,
+      waveTime: g.waveTime,
+      shop: g.shop,
       xp: ms(g.xp),
-      needed: g.needed,
       kills: g.kills,
       money: g.money,
       bosses: g.bosses,
-      phase: g.phase,
       flash: ms(g.flash),
       speech: ms(g.speech),
       phrase: g.phrase,
       bark: ms(g.bark),
       banner: notice.banner,
       notice: ms(notice.notice),
-      frenzy: ms(g.frenzy),
-      horde: ms(g.horde),
-      exercise: ms(g.exercise),
-      danger: g.danger,
-      challenge: g.challenge ?? null,
-      sites: g.sites.map(ms),
-      near: g.near,
       invincible: ms(g.invincible),
       down: ms(g.down),
       rescue: ms(g.rescue),
@@ -158,22 +146,18 @@ export function snapshot(
     build: {
       hp: b.hp,
       main: b.main,
-      squadRate: b.squadRate,
-      talents: b.talents,
-      weapons: b.weapons,
-      items: b.items,
-      forms: b.forms,
-      relics: b.relics,
-      bonusPower: b.bonusPower,
-      bonusLife: b.bonusLife,
       frenzy: ms(b.frenzy),
-      fast: ms(b.fast),
-      grades: ms(b.grades),
       dashCD: ms(b.dashCD),
-      skillCD: ms(b.skillCD),
+      revision: b.revision,
+      ranks: b.ranks,
+      path: b.path,
+      gear: b.gear,
+      offers: g.shop ? b.offers : [],
+      refreshes: b.refreshes,
+      legendary: b.legendary,
     },
     enemies: g.enemies
-      .filter((e) => e.hp > 0 && (e.boss || near(e)))
+      .filter((e) => e.hp > 0)
       .map((e) => [
         e.id,
         e.kind,
@@ -191,28 +175,24 @@ export function snapshot(
         e.kind === 7 ? ms(e.dir) : 0,
       ]),
     drops: includeDrops
-      ? g.drops.filter(near).map((d) => [round(d.x), round(d.y), d.xp, d.coins, visualId(d)])
+      ? g.drops.map((d) => [round(d.x), round(d.y), d.xp, d.coins, visualId(d)])
       : undefined,
     waves: team.flatMap((m) =>
       m.waves.map((w) => ({ ...xy(w), age: ms(w.age), gold: w.gold, radius: round(w.radius) })),
     ),
-    books: team.flatMap((m, owner) =>
-      m.books.flatMap((p, i) => (near(p) ? [{ ...xy(p), id: owner * 64 + i }] : [])),
-    ),
+    books: team.flatMap((m, owner) => m.books.map((p, i) => ({ ...xy(p), id: owner * 64 + i }))),
     shots: team.flatMap((m) =>
-      m.shots
-        .filter(near)
-        .map((s) => ({
-          ...xy(s),
-          id: visualId(s),
-          type: s.type,
-          dir: ms(s.dir),
-          enemy: s.enemy,
-          age: ms(s.age),
-        })),
+      m.shots.map((s) => ({
+        ...xy(s),
+        id: visualId(s),
+        type: s.type,
+        dir: ms(s.dir),
+        enemy: s.enemy,
+        age: ms(s.age),
+      })),
     ),
     areas: team.flatMap((m) =>
-      m.areas.filter(near).map((a) => ({
+      m.areas.map((a) => ({
         ...xy(a),
         type: a.type,
         life: ms(a.life),
@@ -222,17 +202,8 @@ export function snapshot(
       })),
     ),
     effects: team
-      .flatMap((m) => m.effects.filter(near))
+      .flatMap((m) => m.effects)
       .slice(-50)
       .map((f) => ({ ...f, ...xy(f), age: ms(f.age), to: f.to && xy(f.to) })),
   }
-}
-export function bonds(heroes: string[]) {
-  const n = heroes.filter((id) => id === 'scholar').length
-  return [
-    n && heroes.includes('ranger') ? '同桌的你 · 峰峰与蓝帽侠攻速 +20%' : '',
-    n && heroes.includes('hooper') ? '文体两开花 · 声波引爆篮球' : '',
-    n >= 2 ? '同频共振 · 声波相遇产生冲击' : '',
-    n === 4 ? '犬吠交响曲 · 每 30 秒全场合击' : '',
-  ].filter(Boolean)
 }

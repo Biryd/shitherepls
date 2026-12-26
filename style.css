@@ -187,9 +187,9 @@ dialog button + button { margin-top:10px }
 .roster button {margin:0}
 dialog button:hover,dialog button:focus-visible { border-color:var(--gold); outline:none }
 dialog .primary { color:#35241c; border-color:#132037 }
-#options button { justify-content:flex-start }
-#options kbd { color:var(--gold); padding:4px 9px; border:0 }
-#options small { display:block; color:#bcd2f4; margin-top:4px; font-size:17px }
+
+
+
 #result { color:#cce1ff; font-size:20px }
 @media (pointer:coarse), (max-width:640px) {
   .key-guide,#hint span {display:none}
@@ -226,7 +226,7 @@ dialog .primary { color:#35241c; border-color:#132037 }
 .in-lobby #arena > * {display:none!important}
 .coin {display:inline-block; width:.78em;height:.84em;border:2px solid #ffffa3; background:#ffac25;box-shadow:2px 2px #a55422,inset 3px 0 #ffe852;transform:none;clip-path:polygon(20% 0,80% 0,80% 13%,100% 13%,100% 87%,80% 87%,80% 100%,20% 100%,20% 87%,0 87%,0 13%,20% 13%)}
 #toolbar {display:flex;gap:9px;position:absolute;top:14px;left:16px;z-index:1}
-#toolbar button,.setup button,#minimap,#inventory,#use,#actions button,#chat{background:#091830e8;clip-path:var(--corner);border:2px solid #779ac6;gap:8px;padding:0 14px;min-height:40px;font-size:18px;color:#ebf2ff;box-shadow:inset 0 -4px #040d25}
+#toolbar button,.setup button,#inventory,#actions button,#chat{background:#091830e8;clip-path:var(--corner);border:2px solid #779ac6;gap:8px;padding:0 14px;min-height:40px;font-size:18px;color:#ebf2ff;box-shadow:inset 0 -4px #040d25}
 #toolbar button+button,.setup button+button,#actions button+button{margin:0}
 #growth,#bank,#cash,.score b{color:#ffdb68}
 #toolbar button:hover,.setup button:hover,#inventory:hover,#minimap:hover{border-color:var(--gold)}
@@ -265,18 +265,18 @@ h1{font-size:min(14vw,10.1vh,88px)}
 #boss progress{display:block;width:100%;height:14px;border:2px solid #182641}
 #boss progress::-webkit-progress-value{background:#ff4261}
 #boss progress::-moz-progress-bar{background:#ff4261}
-#minimap{top:10px;right:12px;display:block;padding:3px;width:145px}
-#minimap canvas{width:100%;height:auto;display:block}
-#minimap small{display:block;font-size:14px;margin:3px 0;color:#b2ceee}
+
+
+
 #inventory,#actions{bottom:max(15px,env(safe-area-inset-bottom))}
 #inventory{left:12px;max-width:40%;font-size:16px;white-space:nowrap;overflow:hidden}
 #actions{right:15px;display:flex;align-items:end;gap:10px}
 #actions button{min-width:86px;height:69px;flex-direction:column;padding:5px 10px 9px;gap:3px;touch-action:none;border-color:#80dcff;box-shadow:inset 0 -5px #18375e;position:relative}
 #actions kbd{padding:0 4px;font-size:15px;border-width:1px;color:#cceaff}
-#actions #active{min-width:107px;color:#ffdf85;border-color:#fcd66e;box-shadow:inset 0 -5px #604025}
+
 #actions button::before{content:'';position:absolute;inset:auto 0 0;height:var(--cool,0%);background:#839dc33b;z-index:-1}
 #actions button.cool span{color:#bccde8}
-#use{left:50%;transform:translateX(-50%);bottom:20%;border-color:var(--gold);color:var(--gold)}
+
 #notice{position:absolute;pointer-events:none;top:16%;left:50%;transform:translateX(-50%);font-size:18px;max-width:70%;color:var(--gold);text-align:center;z-index:2}
 #hint{bottom:13%;z-index:2}
 #talk,#woof{z-index:3}
@@ -297,16 +297,16 @@ h1{font-size:min(14vw,10.1vh,88px)}
 #content .tabs button{padding:7px 0;font-size:16px;margin:0}
 #content .tabs .picked{border-color:var(--gold);color:var(--gold)}
 #content canvas{width:min(100%,470px);margin:auto;display:block;border:3px solid #5781ac}
-#content .places{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:8px 0 12px}
-#content .places button{margin:0;padding:6px;display:block;text-align:center;font-size:18px}
-#content .places small{font-size:13px;display:block;color:#bfcae9;margin-top:4px}
+
+
+
 #panel button{line-height:1.15}
 #panel button:disabled{cursor:default;opacity:.57}
-#panel #options button{padding:10px;gap:12px;font-size:21px}
-#panel #options kbd{min-width:51px;text-align:center;font-size:16px}
-#options .rare{border-color:#c99af1}
-#options button:hover:not(:disabled),#options button:focus-visible{border-color:var(--gold)}
-#options button small{line-height:1.3}
+
+
+
+
+
 #footer{display:flex;gap:8px;flex-wrap:wrap}
 #footer button{flex:1 1 105px;padding:10px 6px;font-size:18px;margin:12px 0 0;white-space:nowrap}
 #footer button.primary{flex-basis:100%;font-size:23px}
@@ -314,11 +314,11 @@ h1{font-size:min(14vw,10.1vh,88px)}
 @media(max-width:900px){
  #hud {gap:9px;font-size:18px}
  #hud progress {width:100%}
- #minimap{width:104px}
+
  #mission{font-size:14px}
  #inventory{font-size:14px}
  #actions button{min-width:75px;height:54px;font-size:16px}
- #actions #active{min-width:88px}
+
  #hint{bottom:16%}
 }
 @media(max-width:640px){
@@ -343,7 +343,7 @@ h1{font-size:min(14vw,10.1vh,88px)}
  #hud #pause{font-size:17px;width:26px}
  #hud .score b{display:none}
  #hud .score{color:#ffad9e}
- #minimap{width:87px;top:6px;right:6px}
+
  #mission{left:6px;top:6px;font-size:13px}
  #boss{top:83px;left:15%;width:70%;font-size:16px}
  #notice{top:22%;font-size:15px}
@@ -353,12 +353,12 @@ h1{font-size:min(14vw,10.1vh,88px)}
  #actions button{height:61px}
  #panel{padding:13px}
  #content,#content .row small{font-size:15px}
- #content .places button{padding:5px 1px;font-size:16px}
- #content .places small{font-size:12px}
+
+
  #content .tabs button{font-size:14px}
- #panel #options button{font-size:18px}
- #panel #options small{font-size:15px}
- #hint::before{content:"按住屏幕移动 · 靠近晶石升级"}
+
+
+ #hint::before{content:"按住屏幕移动 · 空格闪避"}
  #hint span,.key-guide{display:none}
 }
 @media(max-height:560px){
@@ -371,11 +371,11 @@ h1{font-size:min(14vw,10.1vh,88px)}
  .setup button{min-height:31px;font-size:15px}
  h1{font-size:10vh;margin-bottom:3.3vh}
  #panel{padding:9px 14px}
- #panel #options button{padding:5px;font-size:17px}
- #panel #options small{font-size:14px}
+
+
  #panel h2{margin:2px 0 6px}
- #minimap{width:75px}
- #minimap small{display:none}
+
+
  #mission{font-size:13px}
  #notice{top:22%;font-size:14px}
  #actions kbd{display:none}
@@ -432,4 +432,172 @@ h1{font-size:min(14vw,10.1vh,88px)}
  .crew img{height:49px}
  #mission #team{font-size:12px}
  #chat{left:6px;bottom:62px}
+}
+
+
+/* Wave HUD and map picker */
+body:not(.in-lobby) #arena{background:#071327}
+#xp,.xp{color:var(--mint)}
+.gold{color:var(--gold)}
+#hud .level{color:#ffd773}
+#level::before{content:"波次 "}
+#hud #time{position:static;transform:none;margin:auto;line-height:1;font-variant-numeric:tabular-nums}
+#hud .score{margin-left:0}
+#inventory{max-width:48%}
+#chat{bottom:68px}
+#content .maps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+#content .maps button{display:block;padding:5px;margin:0;text-align:center;font-size:19px}
+#content .maps .picked{border-color:var(--gold);background:#3d3850}
+#content .maps canvas{border:none;margin-bottom:6px}
+#content .maps small{display:block;color:#c2d8f3;margin:3px;font-size:14px}
+#content .maps small:last-child{color:#71e9ca}
+@media(max-width:640px){
+ #content .maps{grid-template-columns:1fr 1fr}
+ #hud .score{display:none}
+ #level::before{content:""}
+ #hud{font-size:clamp(12px,3.6vw,16px)}
+ #hud #time{font-size:clamp(16px,4vw,20px)}
+ #hud .money{font-size:inherit}
+ #boss{top:7px;left:auto;right:6px;width:44%}
+ .setup button{font-size:14px;padding:0 7px}
+}
+#panel.market{width:min(97vw,990px);max-height:96dvh;padding:15px 20px 0;border-color:#799ac5}
+.market #title{font-size:26px;text-align:left;margin:3px 0 13px;color:#fff4cf}
+.market #caption{text-align:left;font-size:15px}
+.market .wallet{position:absolute;right:20px;top:21px;display:flex;gap:8px}
+.wallet span{background:#0a1834;padding:8px 15px;border:2px solid currentColor;font-size:21px;box-shadow:inset 0 -4px #040d25}
+.market #content{font-size:17px}
+.market #content .shopTabs{display:none}
+.counter{display:grid;grid-template-columns:29% minmax(0,1fr);gap:17px}
+.market h3{margin:0;font-size:18px;font-weight:normal;color:#d5e7ff}
+.market .attr h3{color:var(--mint);padding:5px 0 12px}
+.market .counter button{padding:6px 8px;border-width:2px;margin:0;font-size:16px;gap:4px;white-space:nowrap}
+.market .counter button:disabled{filter:none;opacity:.63}
+.market .attr .stat{display:grid;grid-template-columns:1fr auto 56px;width:100%;background:#14274a;border:0;border-bottom:1px solid #3e5979;line-height:1.32;padding:8px 5px}
+.market .attr .stat:hover:enabled{background:#245172}
+.stat strong{color:#6cffd4;text-align:right;font-weight:normal}
+.stat small{color:#b2cae3;font-size:13px}
+.market .core,.bar,.tools,.paths,.pair,.itemName{display:flex;align-items:center;gap:7px}
+.core{background:#162e53;border:2px solid #daaa50;box-shadow:inset 4px 0 #ffdf79;padding:6px 10px}
+.core img{width:54px;height:53px;object-fit:contain}
+.core div{flex:1;min-width:0}
+.market .core b{font-size:20px}
+.market .core small,.market .paths small{display:block;color:#c9d9f4;margin-top:4px}
+.market .counter .mainUp,.market .counter .refresh{color:var(--gold);width:auto;border-color:#b88b4d;background:#3d3450}
+.market .counter .mainUp{padding:10px}
+.bar{justify-content:space-between;margin:10px 0 6px}
+.bar small{color:#96dcff}
+.shelf{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.q0{--q:#dfebfc}
+.q1{--q:#69c9ff}
+.q2{--q:#d19cff}
+.q3{--q:#ff7683}
+.shelf article{background:#0c1c39;border:2px solid #34507b;border-top:3px solid var(--q,#34507b);padding:6px 8px;min-width:0;display:flex;flex-direction:column;gap:3px}
+.shelf .empty{justify-content:center;color:#8ca7ce;align-items:center;border-style:dashed}
+.market #content .counter canvas{width:29px;height:29px;margin:0;flex-shrink:0;border:0}
+.market #content .shelf b,.shelf .kind,.slots small{color:var(--q)}
+.shelf small{color:#b7cdeb;line-height:1.25;font-size:14px}
+.shelf .kind{font-size:13px;color:var(--q)}
+.pair{margin-top:auto;padding-top:3px;gap:5px}
+.market .counter .purchase{color:#ffde80;flex:1}
+.market .counter .lock{font-size:14px;width:auto;padding:7px 6px;color:#adcaed}
+.market .counter .held,.market .counter .selected{border-color:#ffcc5e;color:#ffcc5e}
+.slots{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
+.market .slots button{display:flex;flex-direction:column;min-height:58px;border-color:var(--q,#43638c);background:#0d1d39;padding:3px 0}
+.market .slots button.selected{background:#4d4160}
+.tools,.paths{margin-top:6px}
+.market .paths button{display:block;white-space:normal;color:#ffe090;height:76px;text-align:center}
+.market #footer{position:sticky;bottom:0;align-items:center;justify-content:flex-end;background:#101f3d;padding:10px 0;border-top:2px solid #3f5b83;margin-top:12px;z-index:3}
+.market #footer button{margin:0;flex:0 1 auto;width:auto;padding:8px 14px}
+.market #footer span{font-size:16px;margin-right:auto;color:#94ccff}
+.market #footer #nextWave{flex:0 0 30%;font-size:21px;padding:9px 12px 12px}
+@media(max-width:860px){
+ #panel.market{padding:12px 10px 0;max-height:97dvh}
+ .market #content .shopTabs{display:flex}
+ .market .tab0 .attr,.market .tab1 .supply{display:none}
+ .market #content .counter{display:block}
+ .market .attr .stat{min-height:35px}
+}
+@media(max-width:570px){
+ .market #caption{font-size:13px}
+ .market #title{font-size:20px}
+ .market .wallet{right:10px;top:22px;gap:4px}
+ .market .wallet span{padding:5px 6px;font-size:15px}
+ .market .core{padding:5px 6px}
+ .market .core img{width:35px;height:44px}
+ .market .core b,.market #content .counter h3{font-size:15px}
+ .market .counter button,.market .bar small{font-size:13px;padding:5px}
+ .shelf{grid-template-columns:1fr 1fr;gap:5px}
+ .shelf article{padding:4px}
+ .shelf small,.shelf .kind,.market .counter .lock{font-size:12px}
+ .market .counter .lock{padding:5px}
+ .market #content .counter canvas{width:22px;height:22px}
+ .market .slots small{font-size:11px;white-space:normal;text-align:center}
+ .market .slots button{min-height:51px}
+ .market .paths button{height:84px}
+ .market #footer span{font-size:13px}
+ .market #footer button{font-size:14px;padding:6px 4px}
+ .market #footer #nextWave{font-size:16px;flex-basis:36%;padding:8px 4px 10px}
+}
+/* Battle controls and shop feedback */
+#waveBar{pointer-events:none;position:absolute;z-index:2;top:0;left:0;width:100%;height:3px;background:#66f6d4;transform-origin:left}
+#time.urgent{color:#ff896e}
+#stick{position:absolute;width:100px;height:100px;border:2px solid #afffff99;background:#0a2e5166;z-index:3;border-radius:50%;translate:-50% -50%;pointer-events:none}
+#stick i{position:absolute;inset:30px;background:#adfffab3;box-shadow:0 3px #0b3159a6,inset 0 3px #fff9;border-radius:50%}
+#actions button.cool{border-color:#476688}
+#actions button:not(.cool){color:var(--mint)}
+#actions button:not(.cool)::after{content:'';position:absolute;left:9%;bottom:5px;width:82%;height:3px;background:currentColor}
+#talk{font-size:clamp(15px,2.3vh,21px);max-width:min(72vw,370px)}
+.market .shelf article.locked{border-color:var(--gold);background:#332d42}
+.market .shelf article.match:not(.locked){border-bottom-color:var(--mint)}
+.market .match .purchase:enabled{color:var(--mint);background:#0e4c50;border-color:#42a492}
+.market .counter button:disabled{cursor:default}
+.market .slots button.combine{position:relative}
+.market .slots button.combine::after{content:'↑';position:absolute;top:0;right:1px;color:var(--mint);font-size:16px}
+.market #footer span.receipt{color:var(--mint);line-height:1.2}
+.market .counter button:focus-visible{outline:2px solid #ffdf88;outline-offset:-3px}
+@keyframes bought{0%,30%{background:#327c7e;box-shadow:inset 0 0 0 2px #a9ffe4}}
+@media(prefers-reduced-motion:no-preference){
+ .market .changed{animation:bought .55s steps(5)}
+ .market .shelf article:hover{background-color:#152d51}
+}
+@media(max-width:860px){
+ .market #content .shopTabs{position:sticky;top:-12px;z-index:2;background:#101f3d;padding:5px 0}
+ .market .bar h3{white-space:nowrap}
+ .market .bar small{padding:0;font-size:12px}
+ .market .counter .lock,.market .counter .purchase,.market .counter .tools button{min-height:34px}
+ .market .counter .lock{padding-inline:7px}
+ .market .shelf .purchase{padding-inline:1px;font-size:13px}
+ .market #footer span{line-height:1.25;text-align:center}
+ #hint::before{content:'拖动摇杆移动 · 点右下闪避'}
+}
+@media(max-width:390px){
+ .market .wallet span{font-size:13px;padding:5px 3px}
+ .market #title{font-size:18px}
+ .market .counter .mainUp{padding-inline:4px}
+ .market .slots small{font-size:10px}
+ .market #footer button{font-size:13px}
+}
+#panel.market[open]{display:flex;flex-direction:column;overflow:hidden}
+.market #title,.market #caption,.market #footer{flex-shrink:0}
+.market #content{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#537eaf #102444}
+.market #footer{position:static;margin-top:7px}
+.market #content .bond{display:block;font-size:14px;line-height:1.3}
+.market .bar small{text-align:right}
+@media(max-width:860px){
+ .market #content .shopTabs{top:0;margin-top:0;padding:2px 0 6px}
+ .market #title{margin-bottom:6px}
+ .market #footer{margin-top:4px;padding:6px 0 8px}
+ .market #content .counter h3{font-size:14px}
+ .market #content .bond{font-size:13px}
+}
+@media(max-height:510px){
+ #panel.market{padding:6px 10px 0;max-height:98dvh}
+ .market #title{font-size:18px;margin:0 0 3px}
+ .market #caption{font-size:12px}
+ .market .wallet{top:6px}
+ .market .wallet span{font-size:15px;padding:5px}
+ .market #footer{padding:4px 0;margin-top:3px}
+ .market #footer #nextWave{font-size:16px;padding:5px}
+ .market #content .shopTabs button{padding:3px}
 }

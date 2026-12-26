@@ -1,181 +1,139 @@
 import { Texture } from 'pixi.js'
 import court from './assets/court.webp'
-import buildings from './assets/campus.webp'
-import { campuses, bounds } from './content'
+import { campuses } from './content'
 import { imageFile } from './sprites'
-
-const maps = new Map<number, Texture>()
-let tiles: HTMLImageElement, play: HTMLImageElement
+let photo: HTMLImageElement
+const cache = new Map<number, Texture>()
 export async function loadMap() {
-  ;[tiles, play] = await Promise.all([imageFile(buildings), imageFile(court)])
+  photo = await imageFile(court)
 }
-
-// 地面只在进入新校区时绘制一次。一个地面像素对应两个世界单位。
-export function terrain(index: number) {
-  if (maps.has(index)) return maps.get(index)!
+// One pixel covers two game units. Furniture uses the same rectangles as collision tests.
+export function terrain(i: number) {
+  if (cache.has(i)) return cache.get(i)!
+  const map = campuses[i],
+    w = map.x,
+    h = map.y
   const canvas = document.createElement('canvas')
-  const W = bounds.x / 2,
-    H = bounds.y / 2
-  canvas.width = 2 * W + 600
-  canvas.height = 2 * H + 440
+  canvas.width = w + 400
+  canvas.height = h + 400
   const c = canvas.getContext('2d')!
-  c.translate(canvas.width / 2, canvas.height / 2)
+  c.translate(200, 200)
   c.imageSmoothingEnabled = false
-  const rect = (x: number, y: number, w: number, h: number, color: string) => {
+  const rect = (x: number, y: number, width: number, height: number, color: string) => {
     c.fillStyle = color
-    c.fillRect(Math.round(x), Math.round(y), w, h)
+    c.fillRect(Math.round(x), Math.round(y), Math.round(width), Math.round(height))
   }
-  let seed = 418
-  const rand = () => {
-    seed = (seed * 16807) % 2147483647
-    return seed / 2147483647
+  const ink = '#08142a'
+  const frame = (x: number, y: number, a: number, b: number, fill: string, edge = ink) => {
+    rect(x - 2, y - 2, a + 4, b + 4, edge)
+    rect(x, y, a, b, fill)
   }
-  const glow = (x: number, y: number, r: number, color: string) => {
-    const g = c.createRadialGradient(x, y, 0, x, y, r)
-    g.addColorStop(0, color)
-    g.addColorStop(1, 'transparent')
-    c.fillStyle = g
-    c.fillRect(x - r, y - r, r * 2, r * 2)
-  }
-  function tree(x: number, y: number, s = 1) {
-    c.save()
-    c.translate(Math.floor(x), Math.floor(y))
-    c.scale(s, s)
-    rect(-20, -3, 41, 7, '#060d23a8')
-    rect(-4, -22, 8, 23, '#111327')
-    rect(-2, -20, 4, 19, '#48324a')
-    for (let i = 0; i < 4; i++) {
-      const ox = [-11, 12, 0, -2][i],
-        oy = [-28, -28, -35, -42][i]
-      rect(ox - 14, oy - 6, 28, 17, '#091433')
-      rect(ox - 9, oy - 11, 19, 25, '#091433')
-      rect(ox - 12, oy - 6, 24, 12, '#0d3149')
-      rect(ox - 7, oy - 10, 16, 18, '#103952')
-      for (let j = 0; j < 28; j++)
+  const pal = [
+    ['#234668', '#29476b', '#d0ebfd'],
+    ['#3c4664', '#38405e', '#70ceb3'],
+    ['#52636c', '#3f5766', '#ffb366'],
+    ['#574557', '#523f50', '#efbd70'],
+    ['#29465a', '#36596b', '#75e6ee'],
+    ['#572d42', '#5d3348', '#ffd776'],
+  ][i]
+  rect(-200, -200, w + 400, h + 400, ink)
+  for (let y = -200; y < h + 200; y += 12)
+    for (let x = -200; x < w + 200; x += 24) rect(x + (y % 24 ? 12 : 0), y, 23, 11, '#182740')
+  if (i === 0) {
+    c.drawImage(photo, -5, -120, w + 10, h + 156)
+  } else {
+    const wood = i === 1 || i === 3 || i === 5
+    const unit = wood ? 12 : 24
+    rect(0, 0, w, h, ink)
+    for (let y = 0; y < h; y += unit)
+      for (let x = 0; x < w; x += wood ? 48 : 24) {
         rect(
-          ox - 10 + rand() * 18,
-          oy - 9 + rand() * 10,
-          4,
-          3,
-          palette[Math.floor(rand() * palette.length)],
+          x,
+          y,
+          Math.min(w - x, wood ? 48 : 24),
+          Math.min(h - y, unit),
+          pal[(x / (wood ? 48 : 24) + y / unit) % 2],
         )
+        rect(x, y, wood ? 47 : 23, 1, '#ebffff10')
+        rect(x, y + unit - 1, wood ? 48 : 24, 1, '#070e262a')
+        rect(x, y, 1, unit, '#070e262b')
+        if (wood) rect(x + 10, y + 4, 18, 1, '#ffc69712')
+      }
+    rect(-4, -6, w + 8, 5, pal[2])
+    rect(-4, h + 1, w + 8, 6, pal[2])
+    rect(-4, -1, 4, h + 2, pal[2])
+    rect(w, -1, 4, h + 2, pal[2])
+    if (i === 5) {
+      frame(w / 2 - 85, 4, 170, h - 8, '#7c354b', '#cb9253')
+      for (const x of [w / 2 - 79, w / 2 + 77]) rect(x, 8, 2, h - 16, '#f4c563')
     }
-    c.restore()
-  }
-  const palette = index
-    ? ['#10506b', '#1a3864', '#21587a', '#226888']
-    : ['#134e56', '#155461', '#187064', '#285560']
-  const lamp = (x: number, y: number) => {
-    rect(x - 4, y - 3, 9, 6, '#09152a')
-    rect(x - 2, y - 35, 5, 33, '#0d1935')
-    rect(x - 1, y - 33, 2, 27, '#876650')
-    rect(x - 7, y - 43, 15, 14, '#10243c')
-    rect(x - 5, y - 41, 11, 10, '#f29141')
-    rect(x - 3, y - 40, 7, 7, '#fffabe')
-    rect(x - 8, y - 44, 17, 3, '#2e435c')
-    rect(x - 4, y - 47, 9, 3, '#263556')
-    c.globalCompositeOperation = 'lighter'
-    glow(x, y - 36, 30, '#fa932c94')
-    glow(x, y + 4, 65, '#ffac343f')
-    c.globalCompositeOperation = 'source-over'
-  }
-  rect(-W - 300, -H - 220, canvas.width, canvas.height, '#0a182f')
-  rect(-W, -H, W * 2, H * 2, index ? '#122c42' : '#12384a')
-  for (let i = 0; i < 21000; i++) {
-    const x = rand() * W * 2 - W,
-      y = rand() * H * 2 - H
-    rect(x, y, 3 + Math.floor(rand() * 3), 1, rand() < 0.5 ? '#2c7c7645' : '#09183351')
-    if (i % 7 === 0) {
-      rect(x + 2, y - 2, 2, 3, '#28736c')
-      rect(x + 5, y - 1, 1, 2, '#2d696e')
+    for (let x = 12; x < w - 40; x += 60) {
+      frame(x, -60, 46, 46, '#446596')
+      for (let m = 0; m < 2; m++)
+        for (let n = 0; n < 2; n++) rect(x + 4 + m * 21, -56 + n * 21, 17, 17, n ? '#6985a4' : '#486796')
+      rect(x - 2, -12, 50, 3, '#71809b')
+      frame(x + 12, h + 12, 28, 7, '#fdda93')
     }
+    frame(w / 2 - 70, -57, 140, 44, i === 1 ? '#175358' : '#243552', '#ad8864')
+    c.font = '16px GamePixel, sans-serif'
+    c.textAlign = 'center'
+    c.fillStyle = pal[2]
+    c.fillText(map.name, w / 2, -30)
   }
-  for (const x of [-465, 0, 465]) {
-    rect(x - 65, -H, 130, H * 2, '#697390')
-    rect(x - 62, -H, 124, H * 2, '#2b4160')
-    for (let y = -H; y < H; y += 19) rect(x, y, 1, 9, '#eacf7654')
-  }
-  for (const y of [-307, 22, 367]) {
-    rect(-W, y - 50, W * 2, 102, '#6e7991')
-    rect(-W, y - 47, W * 2, 96, '#2d4362')
-    for (let x = -W; x < W; x += 21) rect(x, y, 10, 1, '#eacf7654')
-    for (const x of [-465, 0, 465]) {
-      for (let i = -4; i <= 4; i++) {
-        rect(x + i * 9, y - 46, 5, 12, '#91a5b6')
-        rect(x + i * 9, y + 33, 5, 12, '#91a5b6')
+  for (const b of map.blocks) {
+    const x = (map.x + b.x - b.w / 2) / 2,
+      y = (map.y + b.y - b.h / 2) / 2,
+      a = b.w / 2,
+      d = b.h / 2
+    rect(x + 3, y + 6, a + 3, d + 3, '#09122680')
+    if (i === 4) {
+      frame(x, y, a, d, '#6699ae')
+      rect(x + 3, y + 2, 4, d - 4, '#b8ecff')
+      rect(x, y + d - 5, a, 5, '#355d77')
+    } else if (i === 3) {
+      frame(x, y, a, d, '#8a543a')
+      for (let j = 4; j < d - 9; j += 15) {
+        rect(x + 2, y + j, a - 4, 13, '#372332')
+        for (let k = 4; k < a - 5; k += 5) {
+          const u = (j + k + Math.floor(x)) % 5
+          rect(x + k, y + j + u, 4, 12 - u, ['#80c4bb', '#de7252', '#efd375', '#5984b8', '#a17cae'][u])
+          rect(x + k, y + j + 8, 4, 1, '#ffeecc')
+        }
+      }
+      rect(x, y, a, 3, '#ecba76')
+    } else {
+      frame(x, y, a, d, '#78422d')
+      rect(x, y, a, d - 6, i === 2 ? '#97adaf' : '#cb8650')
+      rect(x + 1, y + 1, a - 2, 3, i === 2 ? '#d1e2d5' : '#ffcf88')
+      rect(x + 4, y + d - 5, a - 8, 2, '#aa6944')
+      if (i === 2) {
+        for (let j = 10; j < a - 10; j += 35) {
+          frame(x + j, y + 8, 22, 15, '#c6d5c8', '#526478')
+          rect(x + j + 2, y + 10, 9, 10, '#fff4d1')
+          rect(x + j + 13, y + 10, 7, 4, '#c16341')
+          rect(x + j + 13, y + 16, 7, 5, '#56a558')
+        }
+      } else {
+        rect(x + 6, y + 5, 15, 13, '#ffedc2')
+        rect(x + 8, y + 9, 9, 1, '#687692')
+        rect(x + 8, y + 12, 7, 1, '#687692')
+        rect(x + a - 15, y + 5, 9, 12, '#35588e')
+        rect(x + a - 13, y + 7, 5, 2, '#b9e0ff')
+        if (i === 5) {
+          frame(x + a / 2 - 11, y + 6, 22, 14, '#426b80')
+          rect(x + a / 2 - 7, y + 22, 14, 3, ink)
+        }
       }
     }
   }
-  for (let i = 0; i < 12000; i++)
-    rect(rand() * W * 2 - W, rand() * H * 2 - H, 2, 1, i % 2 ? '#7883ad26' : '#000e262d')
-  const courtAt = (x: number, y: number, w: number, h: number) => {
-    rect(x - w / 2 - 12, y - h / 2 - 11, w + 24, h + 22, '#192940')
-    rect(x - w / 2 - 10, y - h / 2 - 9, w + 20, h + 18, '#803b50')
-    rect(x - w / 2 - 7, y - h / 2 - 6, w + 14, h + 12, '#b26a68')
-    rect(x - w / 2 - 6, y - h / 2 - 5, w + 12, h + 10, '#813c51')
-    c.drawImage(play, 0, play.height * 0.249, play.width, play.height * 0.685, x - w / 2, y - h / 2, w, h)
-    for (const side of [-1, 1]) {
-      const dx = x + side * (w / 2 - 14)
-      rect(dx - 2, y - 15, 6, 24, '#18203d')
-      rect(dx - 6, y - 17, 14, 16, '#c6d5eb')
-      rect(dx - 4, y - 14, 10, 11, '#6186a1')
-      rect(dx - side * 5 - 4, y - 8, 9, 4, '#ff6c47')
-      lamp(x + side * (w / 2 + 7), y - h / 2)
-      lamp(x + side * (w / 2 + 7), y + h / 2 + 6)
-    }
-  }
-  for (let j = -1; j <= 1; j++)
-    for (const x of [-350, -313, 294, 341]) {
-      for (const y of [-415, -236, 213, 303, 447])
-        if (rand() > 0.48) tree(x + j * 26, y + rand() * 25, 0.82 + rand() * 0.34)
-    }
-  for (let k = -2; k <= 2; k++)
-    for (const x of [-1, 1]) {
-      tree(x * (145 + k * 33), -193 + rand() * 10)
-      tree(x * (165 + k * 36), 196 + rand() * 10)
-    }
-  courtAt(0, 0, 450, 258)
-  const points = campuses[index].points
-  courtAt(points[6][0] / 2, points[6][1] / 2, 244, 128)
-  points.forEach(([xx, yy], i) => {
-    const x = Math.round(xx / 2),
-      y = Math.round(yy / 2)
-    if (i < 6) {
-      rect(x - 99, y - 104, 198, 96, '#1c2a45')
-      rect(x - 95, y - 100, 190, 91, '#405071')
-      c.drawImage(tiles, (i % 3) * 320, Math.floor(i / 3) * 320, 320, 320, x - 89, y - 188, 178, 178)
-      lamp(x - 87, y - 4)
-      lamp(x + 87, y - 4)
-      for (let j = 0; j < 4; j++) rect(x - 32, y - 17 + j * 4, 64, 2, '#8491a9')
-    }
-    if (i === 7) {
-      for (const side of [-1, 1]) {
-        rect(x + side * 64 - 8, y + 13, 16, 56, '#a69187')
-        rect(x + side * 64 - 5, y + 14, 7, 55, '#554263')
-        lamp(x + side * 87, y + 40)
-      }
-      rect(x - 80, y + 8, 160, 19, '#131c35')
-      rect(x - 79, y + 9, 158, 4, '#8595ab')
-      rect(x - 51, y + 13, 102, 11, '#b73d4c')
-      for (let j = -3; j <= 3; j++) rect(x + j * 14, y + 15, 6, 7, '#ffcb62')
-    }
-  })
-  for (let x = -W - 48; x < W + 100; x += 28) {
-    tree(x, -H + 4, 1.3)
-    tree(x, H + 46, 1.4)
-  }
-  for (let y = -H; y < H + 60; y += 25) {
-    tree(-W - 17, y, 1.4)
-    tree(W + 18, y, 1.4)
-  }
-  for (const y of [H, -H]) {
-    rect(-W, y, W * 2, 3, '#61728c')
-    for (let x = -W; x < W; x += 20) rect(x, y - 5, 3, 11, '#b3bac7')
-  }
-  for (const x of [-W, W]) rect(x, -H, 3, H * 2, '#8995a5')
-  if (index) rect(-W, -H, W * 2, H * 2, '#3b62ae35')
-  const tex = Texture.from(canvas)
-  tex.source.scaleMode = 'nearest'
-  maps.set(index, tex)
-  return tex
+  const shade = c.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.3, w / 2, h / 2, w * 0.76)
+  shade.addColorStop(0, '#070d2400')
+  shade.addColorStop(0.72, '#090f2920')
+  shade.addColorStop(1, '#030b2088')
+  c.fillStyle = shade
+  c.fillRect(-200, -200, w + 400, h + 400)
+  const t = Texture.from(canvas)
+  t.source.scaleMode = 'nearest'
+  cache.set(i, t)
+  return t
 }

@@ -33,6 +33,7 @@ export class Playback {
     const reset =
       !last ||
       last.run !== f.run ||
+      last.state.wave !== f.state.wave ||
       !!f.wait ||
       !!last.wait ||
       now - this.received > 300 ||
@@ -87,7 +88,7 @@ export class Playback {
       if (dir.x || dir.y)
         expected = stepPosition(
           expected,
-          g.locations,
+          g.campus,
           Math.atan2(dir.y, dir.x),
           (g.build.speed * (end - start)) / 1000,
         )
@@ -96,7 +97,7 @@ export class Playback {
     if (f.dash) {
       expected = stepPosition(
         expected,
-        g.locations,
+        g.campus,
         f.dash.dir,
         865 * Math.min(f.dash.left, (now - start) / 2000),
       )
@@ -174,7 +175,7 @@ export class Playback {
     g.elapsed = this.clock
 
     // Keep a short buffer so a packet arriving a few milliseconds late does not
-    // stop moving objects. Never interpolate across an upgrade or reconnect.
+    // stop moving objects. Never interpolate across a shop visit or reconnect.
     while (this.frames.length > 1 && this.frames[1].state.elapsed <= this.clock) this.frames.shift()
     const a = this.frames[0],
       b = this.frames[1] ?? a
@@ -214,9 +215,10 @@ export class Playback {
     correction.y *= 1 - fade
     if (g.moving) {
       const angle = dash?.dir ?? Math.atan2(dir.y, dir.x)
+      g.aim = angle
       g.walk += dt * 13
       if (Math.abs(Math.cos(angle)) > 0.08) g.facing = Math.sign(Math.cos(angle))
-      Object.assign(g.player, stepPosition(move, g.locations, angle, (dash ? 865 : g.build.speed) * dt))
+      Object.assign(g.player, stepPosition(move, g.campus, angle, (dash ? 865 : g.build.speed) * dt))
     } else Object.assign(g.player, move)
   }
 }

@@ -1,5 +1,5 @@
 import { Texture } from 'pixi.js'
-import { heroes, type Hero } from './content'
+import { heroes, campuses, type Hero } from './content'
 import portrait from './assets/scholar.webp'
 
 // 小图案按整数像素绘制，战斗和选角共用同一套素材。
@@ -178,16 +178,75 @@ function teacher(n: number) {
     ],
     {
       k: '#0b0f25',
-      h: ['#754443', '#242742', '#53294c'][n],
+      h: ['#754443', '#242742', '#53294c', '#9c5431', '#fff9e7', '#8f6474', '#293f59', '#c0cada'][n],
       s: '#d87a51',
       p: '#ffc488',
       w: '#fffcde',
       d: '#213059',
       g: '#ffe169',
-      c: ['#2980ea', '#8050cf', '#d32a41'][n],
+      c: ['#2980ea', '#8050cf', '#d32a41', '#ff6b1e', '#ffedb8', '#7835b7', '#00a897', '#3b4464'][n],
       r: '#ffbc38',
     },
   )
+}
+function finalBoss(map: number) {
+  const base = teacher([3, 2, 4, 5, 6, 7][map])
+  const sprite = canvas(32, 32)
+  const ctx = sprite.getContext('2d')!
+  ctx.drawImage(base, 5, 6)
+  const black = '#101328',
+    white = '#fff7d5',
+    gold = '#ffc645'
+  const box = (x: number, y: number, w: number, h: number, col: string) => {
+    ctx.fillStyle = col
+    ctx.fillRect(x, y, w, h)
+  }
+  switch (map) {
+    case 0: // 头带和篮球
+      box(9, 9, 15, 2, white)
+      box(7, 9, 4, 1, white)
+      box(23, 18, 7, 9, black)
+      box(22, 19, 9, 7, black)
+      box(23, 19, 7, 7, '#fc873d')
+      box(26, 19, 1, 7, '#783234')
+      box(23, 22, 7, 1, '#783234')
+      break
+    case 1: // 教鞭
+      box(23, 15, 2, 11, black)
+      box(24, 14, 1, 10, gold)
+      break
+    case 2: // 厨师帽与锅铲
+      box(8, 2, 16, 5, black)
+      box(10, 0, 12, 10, black)
+      box(9, 3, 14, 3, white)
+      box(11, 1, 10, 8, white)
+      box(11, 7, 10, 1, '#91a2bc')
+      box(24, 17, 2, 9, black)
+      box(23, 13, 4, 6, black)
+      box(24, 14, 2, 4, '#a4cedf')
+      break
+    case 3: // 书本
+      box(19, 17, 9, 11, black)
+      box(20, 18, 7, 9, '#e2485e')
+      box(20, 25, 7, 2, white)
+      box(21, 19, 5, 2, gold)
+      break
+    case 4: // 帽檐和扫帚
+      box(9, 7, 15, 3, '#61f1c8')
+      box(6, 9, 18, 1, black)
+      box(24, 10, 2, 17, black)
+      box(24, 10, 1, 16, '#b9814e')
+      box(21, 24, 8, 6, black)
+      box(22, 25, 6, 4, gold)
+      box(22, 26, 6, 1, '#d04d49')
+      break
+    case 5: // 校长金冠
+      box(10, 3, 12, 7, black)
+      box(11, 5, 10, 4, gold)
+      for (const x of [11, 15, 19]) box(x, 2, 2, 4, gold)
+      box(15, 6, 2, 2, '#e22661')
+  }
+  return sprite
 }
 const sheet: Record<string, HTMLCanvasElement | HTMLImageElement> = { slime, gem, orb, hood, ace }
 export const portraits: Record<string, string> = {}
@@ -247,6 +306,9 @@ function mob(i: number) {
 export const textures = new Map<string, Texture>()
 export async function loadArt() {
   for (let i = 0; i < 11; i++) sheet['m' + i] = i >= 8 ? teacher(i - 8) : mob(i)
+  campuses.forEach((_, i) => {
+    sheet['boss' + i] = finalBoss(i)
+  })
   for (const h of heroes) {
     const src =
       h.portrait ?? (h.art === 'scholar' ? portrait : (sheet[h.art] as HTMLCanvasElement).toDataURL())

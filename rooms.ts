@@ -1,17 +1,8 @@
 import { randomBytes, randomInt } from 'node:crypto'
-import { Game, type Move, type Menu } from './game'
-import { heroes } from './content'
+import { Game, type Move } from './game'
+import { heroes, campuses } from './content'
 import { fresh } from './progress'
-import {
-  actor,
-  emotes,
-  snapshot,
-  tickRate,
-  type Incoming,
-  type Result,
-  type Seat,
-  type WireMenu,
-} from './protocol'
+import { actor, emotes, snapshot, tickRate, type Incoming, type Result, type Seat } from './protocol'
 
 export type Link = { send: (m: Incoming) => void; close: () => void }
 type Client = Seat & {
@@ -23,8 +14,6 @@ type Client = Seat & {
   seq: number
   emoteTime: number
   game?: Game
-  lastMenu?: Menu
-  version: number
   done?: Result
   departed: boolean
 }
@@ -53,7 +42,7 @@ export class Room {
   hard = false
   frame = 0
   until = 0
-  private menuChanged = false
+  private shopChanged = false
   constructor(readonly code: string) {}
   get members() {
     return this.clients.filter((c) => !c.departed)
@@ -108,7 +97,6 @@ export class Room {
         input: idle,
         lastMove: 0,
         seq: 0,
-        version: 0,
         departed: false,
       }
       this.clients.push(c)
@@ -135,7 +123,6 @@ export class Room {
     c.departed = true
     if (c.game) {
       c.game.departed = true
-      c.game.menu = undefined
     }
     if (!this.playing) this.clients = this.members
   }
@@ -146,14 +133,11 @@ export class Room {
     this.frame = 0
     this.until = 0
     this.time = now
-    for (const [i, c] of this.clients.entries()) {
+    for (const c of this.clients) {
       const profile = fresh()
-      profile.owned.push('phone', 'radio')
       c.game = new Game(profile, c.hero, this.campus, this.hard, this.games)
-      c.game.player.x = (i - (this.clients.length - 1) / 2) * 78
       c.input = idle
       c.seq = 0
-      c.lastMenu = undefined
       c.done = undefined
       c.ready = false
       c.message = ''
@@ -181,9 +165,9 @@ export class Room {
         duration: g.elapsed,
         total: g.kills,
         bosses: g.bosses,
-        visited: g.visited.size,
-        money: g.money,
-        forms: g.build.history,
+        cleared: g.cleared,
+        main: g.build.main,
+        legendary: g.build.legendary,
         quotes: [...g.quotes],
         scores,
         hard: this.hard,
@@ -232,7 +216,8 @@ export class Room {
         c.ready = false
       } else if (m.type === 'ready') c.ready = m.ready === true
       else if (m.type === 'config' && c.id === this.owner) {
-        this.campus = m.campus === 1 ? 1 : 0
+        if (!validNum(m.campus) || !Number.isInteger(m.campus) || !campuses[m.campus]) return
+        this.campus = m.campus
         this.hard = m.hard === true
         for (const s of this.clients) s.ready = false
       } else if (m.type === 'start' && c.id === this.owner) {
@@ -249,25 +234,16 @@ export class Room {
     }
     const g = c.game!
     if (m.run !== this.run || !g.alive) return
-    if (m.type === 'choose' || m.type === 'reroll') {
-      if (!g.menu || m.version !== c.version) return
-      if (
-        m.type === 'choose' &&
-        validNum(m.n) &&
-        Number.isInteger(m.n) &&
-        m.n >= 0 &&
-        m.n < g.menu.list.length
-      )
-        g.choose(m.n)
-      if (m.type === 'reroll' && g.menu?.reroll && g.money >= 8) {
-        g.reroll()
-        c.version++
-        this.menuChanged = true
+    if (this.until) {
+      if (now >= this.until || m.wave !== g.wave || m.revision !== g.build.revision) return
+      if (m.type === 'next') {
+        c.ready = m.ready === true
+        this.shopChanged = true
+      } else if (m.type === 'trade' && !c.ready && typeof m.op === 'string' && validNum(m.i)) {
+        if (g.trade(m.op, m.i)) this.shopChanged = true
       }
-      this.checkMenus(now)
       return
     }
-    if (this.until || this.games.some((g) => g.menu)) return
     if (
       m.type === 'move' &&
       validNum(m.x) &&
@@ -283,48 +259,18 @@ export class Room {
       c.seq = m.seq
     }
     if (m.type === 'dash') g.dash(c.input)
-    if (m.type === 'skill') g.activate()
-    if (m.type === 'use') g.interact()
-    if (this.games[0].win) this.end(true)
-    else this.checkMenus(now)
-  }
-  private checkMenus(now: number) {
-    let pending = false,
-      changed = false
-    for (const c of this.members) {
-      const g = c.game!
-      if (!g.alive) g.menu = undefined
-      if (c.lastMenu !== g.menu) {
-        this.menuChanged = true
-        c.version++
-        c.lastMenu = g.menu
-        changed = !!g.menu || changed
-      }
-      if (g.menu) pending = true
-    }
-    if (!pending) this.until = 0
-    else if (changed || !this.until) {
-      this.until = now + 15000
-      for (const c of this.clients) c.input = idle
-    }
   }
   private push(full = false) {
-    this.menuChanged = false
+    this.shopChanged = false
     const peers = this.members.map((s) => actor(s.game!, seat(s)))
     for (const c of this.members) {
       if (!c.link) continue
       const g = c.game!
-      const menu: WireMenu | undefined = g.menu && {
-        ...g.menu,
-        version: c.version,
-        list: g.menu.list.map(({ name, note, tag, disabled }) => ({ name, note, tag, disabled })),
-      }
       c.link.send(
         snapshot(
           g,
           peers,
-          menu,
-          Math.max(0, Math.ceil((this.until - this.time) / 1000)),
+          this.until ? Math.max(1, Math.ceil((this.until - this.time) / 1000)) : 0,
           this.run,
           c.seq,
           full || this.frame % 6 === 0,
@@ -359,33 +305,37 @@ export class Room {
       return true
     }
     if (!this.members.some((c) => c.link)) return true
-    if (dirty && this.until) this.checkMenus(now)
+
     this.frame++
+    const main = this.games[0]
     if (this.until) {
-      if (now >= this.until) {
-        for (const c of this.members) {
-          const g = c.game!
-          if (!g.menu) continue
-          let n = g.menu.list.findIndex((o) => o.tag === '跳过' || o.tag === '返回')
-          if (n < 0) n = g.menu.list.findIndex((o) => !o.disabled)
-          g.choose(n)
+      if (now >= this.until || this.members.every((c) => !c.link || c.ready)) {
+        main.advance()
+        for (const c of this.clients) {
+          c.ready = false
+          c.input = idle
         }
         this.until = 0
-        this.checkMenus(now)
-      }
-    } else {
-      const main = this.games[0]
-      main.tickParty(
-        this.clients.map((s) => (s.link && now - s.lastMove < 480 ? s.input : idle)),
-        1 / tickRate,
-      )
-      if (main.win || !this.games.some((g) => g.alive)) {
-        this.end(main.win)
-        return true
-      }
-      this.checkMenus(now)
+        this.push(true)
+      } else if (dirty || this.shopChanged || this.frame % 15 === 0) this.push()
+      return true
     }
-    if (!this.until || this.menuChanged || this.frame % 10 === 0) this.push()
+    main.tickParty(
+      this.clients.map((s) => (s.link && now - s.lastMove < 480 ? s.input : idle)),
+      1 / tickRate,
+    )
+    if (main.win || !this.games.some((g) => g.alive)) {
+      this.end(main.win)
+      return true
+    }
+    if (main.shop) {
+      this.until = now + 60000
+      for (const c of this.clients) {
+        c.ready = false
+        c.input = idle
+      }
+    }
+    this.push(main.shop)
     return true
   }
 }

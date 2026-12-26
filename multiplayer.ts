@@ -6,7 +6,7 @@ import { unlockAudio, playSound } from './audio'
 import { portraits } from './sprites'
 import { el } from './scene'
 import { Menus, action, button, node, set, close, panel } from './ui'
-import { bonds, colors, emotes, type Frame, type Incoming, type Result, type RoomInfo } from './protocol'
+import { colors, emotes, type Frame, type Incoming, type Result, type RoomInfo } from './protocol'
 
 const body = el('content')
 const version = new URL((document.currentScript as HTMLScriptElement).src).searchParams.get('v') || 'dev'
@@ -64,12 +64,12 @@ export class Multiplayer {
       }),
     )
     const invited = new URLSearchParams(location.search).get('room')
-    const saved = store('seat')
+    const saved = store('seat20')
     if (saved) {
       try {
         this.ticket = JSON.parse(saved)
       } catch {
-        store('seat', '')
+        store('seat20', '')
       }
     }
     if (this.ticket && (!invited || invited === this.ticket.code) && /^https?:$/.test(location.protocol))
@@ -152,7 +152,7 @@ export class Multiplayer {
       if (msg.type === 'welcome') {
         this.id = msg.id
         this.ticket = { code: msg.code, token: msg.token, version: this.ticket?.version || version }
-        store('seat', JSON.stringify(this.ticket))
+        store('seat20', JSON.stringify(this.ticket))
         this.retry = 0
         this.seq = 0
         this.playback = new Playback()
@@ -224,7 +224,7 @@ export class Multiplayer {
     this.ws = undefined
     this.retry = 0
     this.ticket = undefined
-    store('seat', '')
+    store('seat20', '')
     clearTimeout(this.timer)
     clearInterval(this.ping)
     if (location.search.includes('room=')) history.replaceState({}, '', location.pathname)
@@ -272,19 +272,18 @@ export class Multiplayer {
         me.hero === h.id ? 'picked' : '',
       ),
     )
-    const combo = bonds(info.seats.map((p) => p.hero))
-    for (const line of combo) node(body, 'div', line, 'bond')
+    node(body, 'div', heroById(me.hero).talent, 'bond')
     const config = node(body, 'div', '', 'tabs')
     const opts = (campus: number, hard: boolean) => this.send({ type: 'config', campus, hard })
     button(
       config,
       '地图 · ' + campuses[info.campus].name,
-      () => opts(1 - info.campus, info.hard),
+      () => opts((1 + info.campus) % campuses.length, info.hard),
       '',
       !host,
     )
     button(config, info.hard ? '困难模式' : '普通模式', () => opts(info.campus, !info.hard), '', !host)
-    node(body, 'div', '共享经验，独立选强化。倒地后 30 秒内靠近队友 3 秒即可救起。', 'room-note')
+    node(body, 'div', '20 波合作 · 共享拾取，各自加点买武器。商店最多 60 秒。', 'room-note')
     const invite = action('复制邀请链接', async () => {
       const url = new URL(location.pathname, location.href)
       url.searchParams.set('room', info.code)
@@ -395,13 +394,12 @@ export class Multiplayer {
       g.down > 0
         ? '等待救援 · ' + Math.ceil(g.down) + ' 秒'
         : observer
-          ? '正在观战 · 等待本局结束'
+          ? '正在观战 · 过波后复活'
           : buddy
             ? '正在救援 ' + buddy.name + ' · ' + Math.ceil(3 - buddy.rescue) + ' 秒'
             : ''
     el('connection').hidden = !rescue
     set('connection', rescue)
-    const m = f.menu
     if (!f.wait) {
       if (this.modal) {
         close()
@@ -409,40 +407,44 @@ export class Multiplayer {
       }
       return
     }
-    const key = m ? String(m.version) : 'waiting'
-    const caption = '全队暂停 · ' + f.wait + ' 秒后自动选择'
+    const me = f.peers.find((p) => p.id === this.id)!
+    const caption =
+      f.peers.filter((p) => p.online && p.ready).length +
+      '/' +
+      f.peers.filter((p) => p.online).length +
+      ' 已准备 · ' +
+      f.wait +
+      ' 秒'
+    const key = f.run + '-' + f.state.wave + '-' + f.build.revision + '-' + me.ready
     if (this.modal === key) {
       set('caption', caption)
       return
     }
     this.modal = key
     el('quick').hidden = true
-    this.menus.open(m?.title || '等待队友选择', caption, () => {})
-    if (!m) {
-      node(body, 'p', '全员选好后继续战斗。')
-      return
-    }
-    node(body, 'div', m.sub, 'room-note')
-    const submit = (type: string, n?: number) => this.send({ type, n, version: m.version, run: f.run })
-    m.list.forEach((o, i) => {
-      const b = button(
-        el('options'),
-        '',
-        () => submit('choose', i),
-        ['融合', '进化', '熟练', '遗物'].includes(o.tag) ? 'rare' : '',
-        o.disabled,
-      )
-      node(b, 'kbd', i + 1 + ' ' + o.tag)
-      node(node(b, 'span', o.name), 'small', o.note)
-    })
-    if (m.reroll) action('刷新 8 金 · 余 ' + g.money, () => submit('reroll'), false, g.money < 8)
+    this.menus.shop(
+      g,
+      (op, i) =>
+        this.send({
+          type: op === 'next' ? 'next' : 'trade',
+          op,
+          i,
+          ready: !me.ready,
+          run: f.run,
+          wave: f.state.wave,
+          revision: f.build.revision,
+        }),
+      me.ready,
+      caption,
+      () => this.leave(),
+    )
   }
   private result(m: Result) {
     this.ended = true
     const mine = m.scores.find((s) => s.id === this.id)!
     this.menus.open(
       m.win ? '全员下课！' : '全队倒下',
-      '生存 ' + clock(m.duration) + ' · 击败 ' + m.total,
+      '完成 ' + m.cleared + ' 波 · ' + clock(m.duration) + ' · 击败 ' + m.total,
       () => {},
       true,
     )
@@ -461,7 +463,7 @@ export class Multiplayer {
         elapsed: m.duration,
       })
       save(this.menus.p)
-      node(body, 'p', '本局获得 ' + earned + ' 金　' + newAwards.join('　'))
+      node(body, 'p', '本局获得 ' + earned + ' 校徽　' + newAwards.join('　'))
     }
     action('返回选角', () => this.leave())
     action('返回房间', () => this.send({ type: 'again' }), true)
@@ -476,7 +478,7 @@ export class Multiplayer {
     this.playback.input(++this.seq, now, dir)
     this.send({ type: 'move', run: this.frame!.run, seq: this.seq, ...dir })
   }
-  act(type: 'skill' | 'dash' | 'use', input: Move) {
+  act(type: 'dash', input: Move) {
     if (!this.frame || this.frame.wait || this.game?.down || this.ended) return
     if (type === 'dash') this.move(input, performance.now(), true)
     this.send({ type, run: this.frame.run })
@@ -502,6 +504,5 @@ export class Multiplayer {
     const dir = panel.open ? stopped : input
     if (!f.wait && !g.down) this.move(dir, now)
     this.playback.render(g, dir, dt, now)
-    if (g.target >= 0 && dist(g.player, g.locations[g.target]) < 70) g.target = -1
   }
 }

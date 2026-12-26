@@ -1,26 +1,30 @@
 import {
   heroes,
   campuses,
-  perks,
-  medals,
-  weapons,
-  passives,
-  places,
-  recipes,
-  relics,
+  cores,
   keys,
   clock,
+  stats,
+  tags,
+  weapons,
+  quality,
+  roman,
+  medals,
+  duration,
+  waveLabel,
   enemyNames,
 } from './content'
-import { save, buy, mastered, persistent, type Profile } from './progress'
-import { Game, flags, timeline } from './game'
-import { Build, masteryNames } from './abilities'
+import { save, buy, persistent, type Profile } from './progress'
+import { Game } from './game'
+import { pool, price, worth } from './abilities'
 import { portraits } from './sprites'
-import { el, mapView, color } from './scene'
+import { el } from './scene'
+import { terrain } from './field'
+import { icon } from './icons'
+import { playSound } from './audio'
 export const panel = el('panel') as HTMLDialogElement
 const content = el('content'),
-  foot = el('footer'),
-  list = el('options')
+  foot = el('footer')
 export const set = (id: string, txt: string) => {
   const e = el(id)
   if (e.textContent !== txt) e.textContent = txt
@@ -62,52 +66,12 @@ function tiles(values: string[]) {
   const grid = node(content, 'div', '', 'stats')
   for (const v of values) node(grid, 'div', v)
 }
-function stats(b: Build) {
-  tiles([
-    '生命 ' + b.hp + '/' + b.max,
-    '攻击 ' + Math.round(b.power),
-    '防御 ' + b.armor,
-    '移速 ' + Math.round(b.speed / 2.25),
-    '暴击 ' + Math.round(b.crit * 100) + '%',
-    '暴伤 ' + Math.round(b.critical * 100) + '%',
-    '范围 ' + Math.round(b.reach * 100) + '%',
-    '幸运 ' + b.luck,
-    '拾取 ' + b.pickup,
-  ])
-}
-function bag(g: Game) {
-  const b = g.build
-  row('主武器', b.title + ' Lv.' + b.main + ' · 间隔 ' + b.interval.toFixed(2) + ' 秒')
-  row(
-    '公共武器',
-    keys(b.weapons)
-      .map((k) => (b.forms[k] ?? weapons[k][0]) + ' Lv.' + b.weapons[k])
-      .join(' / ') || '尚未装备',
-    keys(b.weapons).length + '/4',
-  )
-  row(
-    '道具',
-    keys(b.items)
-      .map((k) => passives[k][0] + ' Lv.' + b.items[k])
-      .join(' / ') || '尚未装备',
-    keys(b.items).length + '/5',
-  )
-  row(
-    '专属',
-    b
-      .traits()
-      .map(([t], i) => (b.talents[i] ? t + ' ×' + b.talents[i] : ''))
-      .filter(Boolean)
-      .join(' / ') || '尚未强化',
-  )
-  row('遗物', b.relics.map((k) => relics[k].join(' · ')).join(' / ') || '尚未获得', b.relics.length + '/3')
-}
 export class Menus {
   index = 0
   campus = 0
   hard = false
   onBack: () => void = close
-  private current = ''
+
   private cards: HTMLButtonElement[] = []
 
   constructor(
@@ -136,12 +100,12 @@ export class Menus {
     return this.hero.price > 0 && !this.p.owned.includes(this.hero.id)
   }
   open(title: string, caption: string, back: () => void = close, wide = false) {
+    panel.classList.remove('market')
     this.onBack = back
-    this.current = title
+
     set('caption', caption)
     set('title', title)
     content.replaceChildren()
-    list.replaceChildren()
     foot.replaceChildren()
     panel.classList.toggle('wide', wide)
     if (!panel.open) panel.showModal()
@@ -162,7 +126,7 @@ export class Menus {
       img.alt = ''
       img.draggable = false
       if (this.p.skin.includes(h.id)) img.style.filter = 'url(#ice)'
-      if (locked) node(art, 'span', h.price + ' 金', 'price')
+      if (locked) node(art, 'span', h.price + ' 校徽', 'price')
       node(card, 'strong', h.name)
       const tag = node(card, 'span', '', 'weapon')
       node(tag, 'span', h.weapon)
@@ -184,78 +148,97 @@ export class Menus {
     set('bank', String(this.p.coins))
     set('setup', campuses[this.campus].name + ' · ' + (this.hard ? '重点班' : '普通班') + ' ▾')
     el('start').querySelector('span')!.textContent = this.locked
-      ? '解锁角色 · ' + this.hero.price + ' 金'
+      ? '解锁角色 · ' + this.hero.price + ' 校徽'
       : '单人开始'
   }
   launch() {
     if (this.locked) this.growth()
     else this.play()
   }
+
   details() {
     const h = this.hero,
-      p = this.p,
-      b = new Build(h, p),
-      level = p.kills[h.id] ?? 0
-    this.open(h.name + ' · 角色档案', '熟练度 ' + level + ' 击败', close, true)
+      p = this.p
+    this.open(h.name + ' · 角色档案', '累计 ' + (p.kills[h.id] ?? 0) + ' 击败', close, true)
     para(h.bio)
-    stats(b)
-    row(h.weapon, h.talent)
-    row(b.skill, b.skillText)
-    row('熟练成长', '150 击败可切换主动技能，500 击败可选「' + masteryNames[h.style] + '」进化')
-    const toggle = (arr: string[]) => {
-      if (arr.includes(h.id)) arr.splice(arr.indexOf(h.id), 1)
-      else arr.push(h.id)
-      save(p)
-      this.roster()
-      this.details()
+    row('独特天赋', h.talent)
+    const core = cores[h.style]
+    row(h.weapon + ' · 专属主武器', core.levels.map((s, i) => i + 1 + ' ' + s).join('　'))
+    for (const [name, note] of core.paths) row(name, note, '强化方向')
+    if (p.owned.includes('skin-' + h.id)) {
+      const on = p.skin.includes(h.id)
+      action(on ? '原版外观' : '冰蓝外观', () => {
+        if (on) p.skin = p.skin.filter((id) => id !== h.id)
+        else p.skin.push(h.id)
+        save(p)
+        this.roster()
+        this.details()
+      })
     }
-    if (mastered(p, h)) action('换用' + (b.alt ? h.skill : h.alternate), () => toggle(p.alt))
-    if (p.owned.includes('skin-' + h.id))
-      action(p.skin.includes(h.id) ? '原版外观' : '冰蓝外观', () => toggle(p.skin))
+    action('查看武器库', () => this.journal())
     action('返回', close)
   }
   setup() {
-    this.open('选择校区', '15 分钟后迎战班主任')
-    campuses.forEach((map, i) => {
-      const owned = !map.cost || this.p.owned.includes('map' + i)
-      const r = row(map.name, i ? '建筑换位，怪物生命 +12%' : '从操场出发，探索校园')
-      button(r, !owned ? '去解锁' : this.campus === i ? '已选' : '选择', () => {
-        if (!owned) return this.growth()
-        this.campus = i
-        this.select(this.index)
-        this.setup()
-      })
+    this.open('选择地图', '固定战场 · 一局 20 波', close, true)
+    const grid = node(content, 'div', '', 'maps')
+    campuses.forEach((m, i) => {
+      const btn = button(
+        grid,
+        '',
+        () => {
+          this.campus = i
+          this.select(this.index)
+          this.setup()
+        },
+        i === this.campus ? 'picked' : '',
+      )
+      const cv = node(btn, 'canvas')
+      cv.width = 216
+      cv.height = 124
+      cv.getContext('2d')!.drawImage(
+        terrain(i).source.resource as HTMLCanvasElement,
+        180,
+        164,
+        m.x + 40,
+        m.y + 56,
+        0,
+        0,
+        216,
+        124,
+      )
+      node(btn, 'b', m.name + (i === this.campus ? ' ✓' : ''))
+      node(btn, 'small', m.desc)
+      node(btn, 'small', '首领 · ' + m.boss)
     })
-    button(row('普通班', '常规难度'), '普通班' + (!this.hard ? ' ✓' : ''), () => {
+    action('普通班' + (!this.hard ? ' ✓' : ''), () => {
       this.hard = false
       this.select(this.index)
       this.setup()
     })
-    button(
-      row('重点班', '通关解锁 · 怪物更强，结算基础收益 +50%'),
-      this.hard ? '已选' : this.p.wins ? '选择' : '未解锁',
-      () => {
-        this.hard = true
-        this.select(this.index)
-        this.setup()
-      },
-      '',
-      !this.p.wins,
-    )
+    action('重点班' + (this.hard ? ' ✓' : ''), () => {
+      this.hard = true
+      this.select(this.index)
+      this.setup()
+    })
     action('确定', close, true)
   }
   growth() {
     const p = this.p
-    this.open('成长中心', '持有 ' + p.coins + ' 金 · 结算后获得', close, true)
-    if (!persistent) para('此浏览器限制本地存储。关闭页面后进度会丢失。')
-    const item = (key: string, name: string, desc: string, cost: number, onBuy?: () => void) => {
+    this.open('校徽兑换', '持有 ' + p.coins + ' 枚校徽', close, true)
+    para('校徽通过结算和成就获得，只用于解锁角色和外观。局内金币每局重新计算。')
+    if (!persistent) para('浏览器限制了本地存储，关闭网页后进度会丢失。')
+    for (const h of heroes) {
+      const key = 'skin-' + h.id
+      const locked = h.price && !p.owned.includes(h.id)
+      const cost = locked ? h.price : 120
       const owned = p.owned.includes(key)
       button(
-        row(name, desc),
-        owned ? '已解锁' : cost + ' 金',
+        row(h.name, locked ? '解锁角色 · ' + h.weapon : '冰蓝外观 · 角色档案可切换'),
+        owned ? '已解锁' : cost + ' 校徽',
         () => {
-          if (!buy(p, key, cost)) return
-          onBuy?.()
+          if (!buy(p, locked ? h.id : key, cost)) return
+          if (!locked) p.skin.push(h.id)
+          this.index = heroes.indexOf(h)
           save(p)
           this.roster()
           this.growth()
@@ -264,192 +247,85 @@ export class Menus {
         owned || p.coins < cost,
       )
     }
-    for (const h of heroes)
-      if (h.price)
-        item(h.id, h.name, h.weapon + ' · ' + h.skill, h.price, () => (this.index = heroes.indexOf(h)))
-    for (const k of ['phone', 'radio'] as const)
-      item(k, weapons[k][0], '加入公共武器池 · ' + weapons[k][1], k === 'phone' ? 60 : 100)
-    item('map1', '雨夜分校', '解锁第二张地图', campuses[1].cost)
-    if (!this.locked)
-      item(
-        'skin-' + this.hero.id,
-        this.hero.name + ' · 冰蓝',
-        '购买后自动装备，可在角色档案切换',
-        120,
-        () => p.skin.push(this.hero.id),
-      )
-    perks.forEach(([name, desc], i) => {
-      const n = p.perks[i]
-      if (n === 5) {
-        row(name, desc, '已满级')
-        return
-      }
-      item('perk' + i + '-' + n, name + ' Lv.' + n, desc, 25 + n * 28, () => p.perks[i]++)
-    })
     action('返回', close, true)
   }
   help() {
-    this.open('如何下课', '单人 · 15 分钟生存战', close, true)
-    para('自动攻击，靠近绿色晶石升级。熬过两场首领战，第 15 分钟击败从校门赶来的班主任。')
-    row('移动与闪避', 'WASD / 方向键，或在战场按住拖动。空格或 Shift 向移动方向无敌冲刺。')
-    row('主动技能', '按 Q 或点击右下技能键。红色范围是预警，及时离开。')
-    row('地图与探索', 'M 打开地图，点选地点导航。到达光圈后按 E 或点提示互动。')
-    row('构筑', '用 1、2、3 选择升级。主武器 5 级、公共武器 4 级搭配指定道具，可在升级中进化。')
-    row('暂停与成长', 'Esc / P 暂停。结算后成长金币和记录保存在当前浏览器。清除站点数据会丢失记录。')
+    this.open('活到下课', '20 波生存战', close, true)
+    row('战斗', 'WASD、方向键或拖动屏幕摇杆移动，空格闪避。武器自动攻击。穿过怪群时利用闪避的短暂无敌。')
+    row(
+      '生存',
+      '前四波每波 20 秒，随后逐渐延长。第 5 波有精英，第 15 波有双精英。后半场会点名轰炸，红圈蓄满前移开。普通波倒计时结束就清场。',
+    )
+    row('首领', '第 10 波需坚持 45 秒并击败体育老师，第 20 波击败地图首领即通关。')
+    row(
+      '资源',
+      '晶石提供经验，金色晶石还带金币。清场会自动回收地上的资源。经验用于加点，金币用于购买和强化，余额可以跨波保留。',
+    )
+    row(
+      '武器',
+      '主武器不可替换，4 级可定一次强化方向。另有 5 个副武器槽。两把同名同品质副武器可合成，满槽时买到相同武器自动合成。',
+    )
+    row(
+      '商店',
+      '锁定的商品刷新和跨波都会保留。点击已装备武器可以强化、合成或出售。同类羁绊在 2、4、6 件时累加。传说武器算两件，吸血每秒最多恢复 4 点。',
+    )
+    row(
+      '联机',
+      '2～4 人共享拾取，独立消费。靠近倒地队友 3 秒救援，30 秒后转观战。过波全员复活回满。商店最多 60 秒，全员准备立即开战。',
+    )
     action('返回', close, true)
   }
-  journal(page = 0, run?: Game) {
-    const p = this.p
-    const back = run ? () => this.pause(run) : close
-    this.open('校园图鉴', p.runs + ' 局 · ' + p.wins + ' 次通关 · 最长 ' + clock(p.best), back, true)
-    const tabs = node(content, 'div', '', 'tabs')
-    ;['进化', '成就', '语录', '敌人', '遗物'].forEach((name, i) =>
-      button(tabs, name, () => this.journal(i, run), page === i ? 'picked' : ''),
+  journal(tab = 0) {
+    this.open('校园图鉴', '共 ' + this.p.runs + ' 局 · 通关 ' + this.p.wins + ' 次', close, true)
+    const nav = node(content, 'div', '', 'tabs')
+    ;['武器', '羁绊', '成就', '语录'].forEach((name, i) =>
+      button(nav, name, () => this.journal(i), i === tab ? 'picked' : ''),
     )
-    if (page === 0) {
-      para('主武器 5 级或公共武器 4 级 + 指定道具。同一武器只进化一次，融合可继续进行。')
-      for (const [w, k, name, desc] of recipes) {
-        const weapon = heroes.find((h) => h.style === w)?.weapon ?? weapons[w as keyof typeof weapons][0]
-        row(name + '　' + weapon + ' + ' + passives[k][0], desc, p.seen.includes(name) ? '已获得' : '')
+    if (tab === 0) {
+      row(this.hero.name + ' · ' + this.hero.weapon, this.hero.talent, '主武器')
+      for (const id of pool(this.hero)) {
+        const [name, owner, tag, , note] = weapons[id]
+        row(name + ' · ' + tag, note, owner === 'all' ? '通用' : '专属')
       }
-      row(
-        '全校通报批评',
-        '全校广播 + 班主任的凝视。融合后腾出一个武器位，点名造成三倍伤害。',
-        p.seen.includes('全校通报批评') ? '已获得' : '',
-      )
-      row(
-        '熟练进化',
-        '角色累计击败 500 只怪，主武器满级后可选。峰峰解锁狗王降临，蓝帽侠解锁千机连弩，阿篮解锁篮下霸主。',
-      )
+      para('在首页换人，查看对应的专属武器库。')
     }
-    if (page === 1)
-      medals.forEach(([name, desc, n], i) =>
-        row(
-          name,
-          desc + (i === 7 ? ' · 下一局携带同桌助威' : ''),
-          p.awards.includes(i) ? '完成' : '+' + n + ' 金',
-        ),
+    if (tab === 1) row('羁绊规则', '主武器也参与计算，传说品质的副武器每把计两件。')
+    if (tab === 1)
+      for (const k of keys(tags)) row(k, tags[k].map((s, i) => 2 * (i + 1) + ' 件 ' + s).join('　'))
+    if (tab === 2)
+      medals.forEach(([name, desc, prize], i) =>
+        row(name, desc, this.p.awards.includes(i) ? '已达成' : prize + ' 校徽'),
       )
-    if (page === 2)
-      for (const h of heroes) {
-        row(
-          h.name,
-          '累计击败 ' + (p.kills[h.id] ?? 0),
-          h.quotes.filter((s) => p.quotes.includes(s)).length + '/' + h.quotes.length,
-        )
-        for (const s of h.quotes) para(p.quotes.includes(s) ? '「' + s + '」' : '······')
-      }
-    if (page === 3) {
-      enemyNames.forEach((name, i) =>
-        row(
-          name,
-          [
-            '成群接近',
-            '直线冲刺',
-            '生命高，抗击退',
-            '远程投弹',
-            '靠近后爆炸',
-            '死亡分成两只',
-            '召唤小怪',
-            '绕到背后攻击',
-            '冲锋和地面重击',
-            '环形弹幕',
-            '弹幕、点名与冲锋',
-          ][i],
-        ),
-      )
-      row('时间表', timeline.map((n, i) => clock(n) + ' ' + flags[i]).join('　'))
-    }
-    if (page === 4) for (const k of keys(relics)) row(...(relics[k] as [string, string]))
-    action('返回', back)
-  }
-
-  upgrade(g: Game) {
-    const m = g.menu!
-    this.open(m.title, m.sub, () => {})
-    m.list.forEach((o, i) => {
-      const btn = button(
-        list,
-        '',
-        () => {
-          g.choose(i)
-          this.follow(g)
-        },
-        ['融合', '进化', '熟练', '遗物'].includes(o.tag) ? 'rare' : '',
-        o.disabled,
-      )
-      node(btn, 'kbd', i + 1 + ' ' + o.tag)
-      const span = node(btn, 'span', o.name)
-      node(span, 'small', o.note)
-    })
-    if (m.reroll) {
-      action('装备与配方', () => this.bag(g, () => this.upgrade(g)))
-      action(
-        '刷新 8 金 · 余 ' + g.money,
-        () => {
-          g.reroll()
-          this.upgrade(g)
-        },
-        false,
-        g.money < 8,
-      )
-    }
-  }
-  follow(g: Game) {
-    if (g.result) this.showResult(g)
-    else if (g.menu) this.upgrade(g)
-    else close()
+    if (tab === 3)
+      for (const h of heroes)
+        row(h.name, h.quotes.map((q) => (this.p.quotes.includes(q) ? q : '？')).join('　'))
+    action('返回', close)
   }
   bag(g: Game, back: () => void = close) {
-    this.open('本局装备', g.hero.name + ' · Lv.' + g.level, back, true)
-    bag(g)
-    stats(g.build)
     const b = g.build
-    for (const [w, k, name] of recipes) {
-      if (b.forms[w] || (w !== b.style && !b.weapons[w as keyof typeof weapons])) continue
-      const title = w === b.style ? g.hero.weapon : weapons[w as keyof typeof weapons][0]
-      row(
-        name,
-        title + (w === b.style ? ' Lv.5' : ' Lv.4') + ' + ' + passives[k][0],
-        b.item(k) ? '道具已备' : '缺道具',
-      )
-    }
-    if (b.form === '全校广播') row('全校通报批评', '再获得班主任的凝视即可融合。')
-    action('返回', back)
-  }
-  map(g: Game, back: () => void = close) {
-    this.open('校园地图', campuses[g.campus].name + ' · 点击地点导航', back, true)
-    const canvas = node(content, 'canvas')
-    canvas.width = 510
-    canvas.height = 332
-    mapView(g, canvas, true)
-    const grid = node(content, 'div', '', 'places')
-    places.forEach(([name, desc], i) => {
-      const left = g.sites[i] - g.elapsed
-      const btn = button(grid, name, () => {
-        g.target = i
-        close()
-      })
-      btn.style.color = color[i]
-      node(btn, 'small', left > 0 ? Math.ceil(left) + ' 秒后开放' : desc)
-    })
-    if (g.target >= 0)
-      action('取消导航', () => {
-        g.target = -1
-        close()
-      })
+    this.open('本局装备', g.hero.name + ' · 第 ' + g.wave + ' 波', back, true)
+    row(
+      b.title + ' Lv.' + b.main,
+      b.core.levels[b.main - 1],
+      b.path >= 0 ? b.core.paths[b.path][0] : '主武器',
+    )
+    row('天赋', g.hero.talent)
+    for (const item of b.gear)
+      row(weapons[item.id][0] + ' ' + roman[item.tier], weapons[item.id][4], weapons[item.id][2])
+    for (const k of keys(tags))
+      if (b.count(k) >= 2)
+        row(k + ' ×' + b.count(k), tags[k].slice(0, Math.floor(b.count(k) / 2)).join('　'))
+    const amounts = b.summary()
+    tiles(stats.map(([name, , , , unit], i) => name + ' ' + amounts[i] + unit))
     action('返回', back)
   }
   pause(g: Game) {
-    this.open('课间暂停', clock(g.elapsed) + ' · ' + g.hero.name + ' · ' + g.kills + ' 击败')
-    row('下一阶段', g.next)
-    row(g.build.skill, g.build.skillText)
+    this.open('课间暂停', g.map.name + ' · 第 ' + g.wave + ' 波')
+    row('当前目标', waveLabel(g.wave, g.campus), g.wave === 20 ? '击败首领' : clock(Math.ceil(g.remaining)))
     action('继续游戏', close, true)
     action('本局装备', () => this.bag(g, () => this.pause(g)))
-    action('校园地图', () => this.map(g, () => this.pause(g)))
-    action('校园图鉴', () => this.journal(0, g))
     action('结算并退出', () => {
-      this.open('提前结束？', '保留当前收益，本局无法继续', () => this.pause(g))
+      this.open('提前结束？', '保留校徽和成就', () => this.pause(g))
       action('继续游戏', close, true)
       action('确认结算', () => {
         g.retire()
@@ -458,72 +334,331 @@ export class Menus {
     })
   }
   end(g: Game) {
-    const result = g.result!
-    this.open(
-      g.win ? '放学啦！' : '本局结束',
-      campuses[g.campus].name + ' · ' + g.hero.name,
-      () => this.home(),
-      true,
-    )
-    tiles([clock(g.elapsed), g.kills + ' 击败', 'Lv.' + g.level])
-    row('成长金币', '含成就奖励 · 现有 ' + this.p.coins + ' 金', '+' + result.earned)
-    if (result.newAwards.length) para(result.newAwards.join('　'))
-    row('角色熟练度', '累计击败 ' + this.p.kills[g.hero.id] + ' 只怪', g.bosses + ' 首领')
-    if (g.build.history.length) row('武器进化', g.build.history.join(' / '))
-    if (!persistent) para('浏览器无法写入本地存档，本次进度仅在当前页面有效。')
-    action('再来一局', this.play, true)
-    action('本局装备', () => this.bag(g, () => this.end(g)))
+    const r = g.result!
+    this.open(g.win ? '成功下课！' : '本局结束', g.map.name + ' · ' + g.hero.name, this.home)
+    tiles(['完成 ' + g.cleared + ' 波', clock(g.elapsed), g.kills + ' 击败'])
+    row(g.build.title + ' Lv.' + g.build.main, '总伤害 ' + g.damageDone, '+' + r.earned + ' 校徽')
+    if (r.newAwards.length) para('新成就 · ' + r.newAwards.join('　'))
     action('返回选角', this.home)
+    action('再来一局', this.play, true)
+  }
+
+  private shopTab = 0
+  private slot = -1
+  private shopKey = ''
+  private receipt?: { revision: number; note: string; focus: string }
+  private noticeTimer = 0
+  shop(g: Game, send?: (op: string, i: number) => void, ready = false, caption = '', leave?: () => void) {
+    const b = g.build
+    const key = g.wave + '-' + g.elapsed
+    const same = this.shopKey === key && panel.classList.contains('market')
+    const scroll = same ? content.scrollTop : 0
+    if (!same) {
+      this.shopTab = 0
+      this.slot = -1
+      this.shopKey = key
+      this.receipt = undefined
+    }
+    clearTimeout(this.noticeTimer)
+    const recent = this.receipt && this.receipt.revision < b.revision ? this.receipt : undefined
+    if (recent) this.receipt = undefined
+    const redraw = () => this.shop(g, send, ready, el('caption').textContent || '', leave)
+    const trade = (op: string, i = 0) => {
+      if (ready) return
+      const item = b.offers[i],
+        w = b.gear[i]
+      const label = item ? weapons[item.id][0] : ''
+      const slot = w ? weapons[w.id][0] : ''
+      const full = b.gear.length === 5
+      let note = '',
+        focus = ''
+      switch (op) {
+        case 'stat':
+          note = stats[i][0] + ' +' + stats[i][1] + stats[i][4]
+          focus = '[data-stat="' + i + '"]'
+          break
+        case 'main':
+          note = g.hero.weapon + ' Lv.' + (b.main + 1)
+          focus = '.mainUp'
+          break
+        case 'path':
+          note = '已选择 ' + b.core.paths[i][0]
+          focus = '.core'
+          break
+        case 'refresh':
+          note = '商品已刷新'
+          focus = '.refresh'
+          break
+        case 'lock':
+          note = label + (item?.locked ? ' 已解锁' : ' 已锁定')
+          focus = '.shelf article:nth-child(' + (i + 1) + ') .lock'
+          break
+        case 'buy':
+          note = full ? label + ' 合成 ' + roman[item!.tier + 1] : '已装备 ' + label
+          focus = '.slots button:nth-child(' + (full ? b.match(item!) + 1 : b.gear.length + 1) + ')'
+          break
+        case 'merge':
+        case 'upgrade':
+          note = slot + ' 升至 ' + roman[w.tier + 1]
+          focus = '.slots button:nth-child(' + (i + 1 - (op === 'merge' && b.match(w, i) < i ? 1 : 0)) + ')'
+          break
+        case 'sell':
+          note = slot + ' +' + worth(w) + ' 金'
+          focus = '.gold'
+          break
+      }
+      this.receipt = { revision: b.revision, note, focus }
+      if (op === 'merge' || op === 'sell') this.slot = -1
+      if (send) {
+        send(op, i)
+        return
+      }
+      if (g.trade(op, i)) {
+        playSound(g.sound[g.sound.length - 1])
+        g.sound.length = 0
+        redraw()
+      }
+    }
+    this.open('第 ' + g.wave + ' 波完成', caption || g.map.name + ' · 单人整备', () => {}, true)
+    panel.classList.add('market')
+    const wallet = node(content, 'div', '', 'wallet')
+    node(wallet, 'span', g.xp + ' XP', 'xp')
+    node(wallet, 'span', g.money + ' 金币', 'gold')
+    const nav = node(content, 'div', '', 'tabs shopTabs')
+    ;['武器商店', '属性加点'].forEach((n, i) =>
+      button(
+        nav,
+        n,
+        () => {
+          this.shopTab = i
+          content.scrollTop = 0
+          redraw()
+        },
+        i === this.shopTab ? 'picked' : '',
+      ),
+    )
+    const grid = node(content, 'div', '', 'counter tab' + this.shopTab)
+    const left = node(grid, 'section', '', 'attr')
+    node(left, 'h3', '属性加点 · EXP')
+    const amounts = b.summary()
+    stats.forEach(([name, add, , limit, unit], i) => {
+      const max = b.ranks[i] >= limit,
+        fee = b.cost(i)
+      const btn = button(left, '', () => trade('stat', i), 'stat', ready || max || g.xp < fee)
+      btn.dataset.stat = String(i)
+      node(btn, 'span', name + ' ' + amounts[i] + unit)
+      node(btn, 'small', '+' + add + unit)
+      node(btn, 'strong', max ? '满级' : fee + ' XP')
+    })
+    const right = node(grid, 'section', '', 'supply')
+    const core = node(right, 'div', '', 'core')
+    const portrait = node(core, 'img')
+    portrait.src = portraits[g.hero.id]
+    portrait.alt = g.hero.name
+    const intro = node(core, 'div')
+    node(intro, 'b', b.title + ' Lv.' + b.main + (b.path < 0 ? '' : ' · ' + b.core.paths[b.path][0]))
+    node(intro, 'small', b.main === 10 ? b.core.levels[9] : '下一级 · ' + b.core.levels[b.main])
+    button(
+      core,
+      b.main === 10 ? '已满级' : '强化 ' + b.mainCost + ' 金',
+      () => trade('main'),
+      'mainUp',
+      ready || b.main === 10 || g.money < b.mainCost,
+    )
+    if (b.main >= 4 && b.path === -1) {
+      node(right, 'small', '选择强化方向 · 免费，本局不可更改')
+      const paths = node(right, 'div', '', 'paths')
+      b.core.paths.forEach(([name, note], i) =>
+        node(
+          button(paths, name, () => trade('path', i), '', ready),
+          'small',
+          note,
+        ),
+      )
+    }
+    const head = node(right, 'div', '', 'bar')
+    node(head, 'h3', '副武器 · 锁定可跨波保留')
+    button(
+      head,
+      '刷新 ' + b.refreshCost + ' 金',
+      () => trade('refresh'),
+      'refresh',
+      ready || g.money < b.refreshCost || b.offers.every((o) => o?.locked),
+    )
+    const shelf = node(right, 'div', '', 'shelf')
+    b.offers.forEach((item, i) => {
+      const tile = node(shelf, 'article', '', item ? 'q' + item.tier : 'empty')
+      if (!item) {
+        tile.textContent = '已售出'
+        return
+      }
+      const [name, owner, tag, , note] = weapons[item.id]
+      if (item.locked) tile.classList.add('locked')
+      const lines = node(tile, 'div', '', 'itemName')
+      lines.append(icon(item.id))
+      node(lines, 'b', name + ' ' + roman[item.tier])
+      node(
+        tile,
+        'small',
+        quality[item.tier] + ' · ' + tag + ' · ' + (owner === 'all' ? '通用' : '专属'),
+        'kind',
+      )
+      node(tile, 'small', note)
+      const controls = node(tile, 'div', '', 'pair')
+      const full = b.gear.length >= 5,
+        merge = b.match(item) >= 0
+      const buy = button(
+        controls,
+        full && !merge ? '已满' : (full ? '合成 ' : '') + price(item) + ' 金',
+        () => trade('buy', i),
+        'purchase',
+        ready || g.money < price(item) || (full && !merge),
+      )
+      buy.dataset.weapon = item.id
+      if (merge) {
+        tile.classList.add('match')
+        if (!full) buy.textContent = '配对 ' + price(item) + ' 金'
+      }
+      buy.setAttribute('aria-label', name + ' ' + roman[item.tier] + ' · ' + buy.textContent)
+      if (g.money < price(item)) buy.title = '还差 ' + (price(item) - g.money) + ' 金币'
+      else if (full && !merge) buy.title = '选择下方装备合成或出售后可购买'
+      button(
+        controls,
+        item.locked ? '解锁' : '锁定',
+        () => trade('lock', i),
+        item.locked ? 'lock held' : 'lock',
+        ready,
+      )
+    })
+    const gear = node(right, 'div', '', 'bar')
+    node(gear, 'h3', '装备 ' + b.gear.length + '/5 · 点选管理')
+    const bonds = keys(tags).filter((k) => b.count(k) >= 2)
+    node(gear, 'small', bonds.map((k) => k + ' ×' + b.count(k)).join('　') || '羁绊 2 / 4 / 6 件')
+    const slots = node(right, 'div', '', 'slots')
+    for (let i = 0; i < 5; i++) {
+      const slot = b.gear[i]
+      const btn = button(
+        slots,
+        '',
+        () => {
+          this.slot = i === this.slot ? -1 : i
+          redraw()
+        },
+        slot ? 'q' + slot.tier + (i === this.slot ? ' selected' : '') : '',
+        !slot,
+      )
+      if (slot) {
+        if (b.match(slot, i) >= 0) {
+          btn.classList.add('combine')
+          btn.title = '可同级合成'
+        }
+        btn.append(icon(slot.id))
+        node(btn, 'small', weapons[slot.id][0] + ' ' + roman[slot.tier])
+      } else btn.textContent = '＋'
+    }
+    const chosen = b.gear[this.slot]
+    if (chosen) {
+      const tools = node(right, 'div', '', 'tools')
+      button(
+        tools,
+        chosen.tier === 3 ? '传说满级' : '升级 ' + price(chosen) + ' 金',
+        () => trade('upgrade', this.slot),
+        '',
+        ready || chosen.tier === 3 || g.money < price(chosen),
+      )
+      button(
+        tools,
+        '同级合成',
+        () => trade('merge', this.slot),
+        '',
+        ready || b.match(chosen, this.slot) < 0,
+      )
+      button(tools, '出售 +' + worth(chosen) + ' 金', () => trade('sell', this.slot), '', ready)
+    }
+    for (const k of bonds)
+      node(right, 'small', k + ' · ' + tags[k].slice(0, Math.floor(b.count(k) / 2)).join('　'), 'bond')
+    if (leave) action('退出房间', leave)
+    const upcoming = ready ? '已准备，等待队友' : '下一波 · ' + waveLabel(g.wave + 1, g.campus)
+    const status = node(foot, 'span', upcoming)
+    status.setAttribute('role', 'status')
+    if (recent) {
+      status.classList.add('receipt')
+      status.textContent = recent.note
+      this.noticeTimer = window.setTimeout(() => {
+        status.textContent = upcoming
+        status.classList.remove('receipt')
+      }, 1650)
+      const focused = panel.querySelector<HTMLElement>(recent.focus)
+      focused?.classList.add('changed')
+      if (focused?.matches('button:enabled') && focused.matches('.mainUp,.stat,.lock,.refresh'))
+        focused.focus({ preventScroll: true })
+    }
+    action(
+      send ? (ready ? '取消准备' : '准备下一波') : '开始第 ' + (g.wave + 1) + ' 波',
+      () => {
+        if (send) send('next', 0)
+        else {
+          g.advance()
+          close()
+        }
+      },
+      true,
+    ).id = 'nextWave'
+    content.scrollTop = scroll
+    if (this.slot >= 0 && chosen) {
+      const tools = right.querySelector('.tools')!
+      const overlap = tools.getBoundingClientRect().bottom - foot.getBoundingClientRect().top
+      if (overlap > 0) content.scrollTop += overlap + 7
+    }
   }
   key(e: KeyboardEvent) {
     if (!panel.open) return false
-    if (e.code === 'Escape' || e.code === 'KeyP' || (e.code === 'KeyM' && this.current === '校园地图')) {
+    if (e.code === 'Escape' || e.code === 'KeyP') {
       e.preventDefault()
       if (!e.repeat) this.onBack()
-    } else if (!e.repeat && /^[1-4]$/.test(e.key)) {
-      ;(list.children[Number(e.key) - 1] as HTMLButtonElement | undefined)?.click()
     }
     return true
   }
 }
-
 export function display(g: Game) {
   const b = g.build
-  set('time', clock(g.elapsed))
+  set('time', g.wave === 20 ? '决战' : clock(Math.ceil(g.remaining)))
+  el('time').classList.toggle('urgent', g.wave !== 20 && g.remaining <= 5 && !g.shop)
+  const bar = el('waveBar')
+  const value = g.wave === 20 ? 1 - (g.boss?.hp ?? 0) / (g.boss?.max || 1) : g.waveTime / duration(g.wave)
+  bar.style.transform = 'scaleX(' + Math.min(1, value) + ')'
+  set('level', g.wave + ' / 20')
   set('hp', b.hp + '/' + b.max)
-  set('kills', String(g.kills))
   set('cash', String(g.money))
-  set('level', 'Lv.' + g.level)
-  const xp = el('xp') as HTMLProgressElement
-  if (xp.max !== g.needed) xp.max = g.needed
-  if (Math.abs(xp.value - g.xp) > 0.01) xp.value = g.xp
+  set('kills', String(g.kills))
+  set('xp', g.xp + ' XP')
+  set('goal', g.map.name + ' · ' + waveLabel(g.wave, g.campus))
+  set(
+    'event',
+    b.frenzy > 0
+      ? '凡尔赛 ' + Math.ceil(b.frenzy) + 's'
+      : g.wave === 10 && g.remaining === 0
+        ? '击败体育老师！'
+        : '',
+  )
   const boss = g.boss
   el('boss').hidden = !boss
   if (boss) {
-    set('bossname', enemyNames[boss.kind] + (boss.second ? ' · 狂暴' : '') + '  ' + Math.ceil(boss.hp))
+    set(
+      'bossname',
+      (boss.kind === 10 ? g.map.boss : enemyNames[boss.kind]) +
+        (boss.second ? ' · 狂暴' : '') +
+        ' ' +
+        Math.ceil(boss.hp),
+    )
     ;(el('bossbar') as HTMLProgressElement).value = boss.hp / boss.max
   }
-  set('goal', g.next)
-  set('event', g.event)
   el('notice').hidden = !g.notice
   set('notice', g.banner)
-  el('hint').hidden = g.elapsed > 6 || g.near >= 0
-  const n = g.near
-  el('use').hidden = n < 0
-  if (n >= 0) {
-    const left = Math.ceil(g.sites[n] - g.elapsed)
-    set('use', places[n][0] + (left > 0 ? ' · ' + left + 's' : ' · 互动 E'))
-  }
-  set('inventory', b.title + ' ' + b.main + '  ▸  ' + keys(b.weapons).length + '/4')
-  for (const [id, cd, total, label] of [
-    ['active', b.skillCD, b.cooldown, b.skill],
-    ['dash', b.dashCD, b.dashTime, '闪避'],
-  ] as const) {
-    const btn = el(id),
-      span = btn.querySelector('span')!
-    const txt = cd > 0 ? (cd < 3 ? cd.toFixed(1) : Math.ceil(cd)) + 's' : label
-    if (span.textContent !== txt) span.textContent = txt
-    btn.classList.toggle('cool', cd > 0)
-    btn.style.setProperty('--cool', Math.round((cd / total) * 100) + '%')
-  }
+  el('hint').hidden = g.elapsed > 5
+  set('inventory', b.title + ' Lv.' + b.main + '  ▸  ' + b.gear.length + '/5')
+  const btn = el('dash')
+  set('dashLabel', b.dashCD > 0 ? b.dashCD.toFixed(1) + 's' : '闪避')
+  btn.classList.toggle('cool', b.dashCD > 0)
+  btn.style.setProperty('--cool', Math.round((b.dashCD / b.dashTime) * 100) + '%')
 }
