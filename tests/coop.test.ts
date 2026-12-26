@@ -2,6 +2,9 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Hall, type Link } from '../rooms'
 import { type Incoming, type Frame } from '../protocol'
+import { Playback } from '../playback'
+import { Game } from '../game'
+import { fresh } from '../progress'
 const start = Date.now()
 function party(count = 2, hero = 'ranger') {
   const hall = new Hall()
@@ -190,4 +193,74 @@ test('声波触发队友的篮球，神秘小卖部超时不扣血，队友能�
   hall.tick(start + 15234)
   assert.ok(b.player.x > x)
   assert.equal(room.stage, 'battle')
+})
+test('战斗每个服务器步都同步，升级立刻通知并降低暂停时的发送频率', () => {
+  const { room, players, hall, begin } = party()
+  begin()
+  const states = () => players[0].messages.filter((m) => m.type === 'state')
+  const baseline = states().length
+  for (let i = 1; i <= 30; i++) hall.tick(start + (i * 1000) / 30)
+  assert.equal(states().length - baseline, 30)
+  room.games[0].xp = 4
+  hall.tick(start + 1033)
+  assert.equal(states().at(-1)!.wait, 15)
+  const paused = states().length
+  for (let i = 32; i <= 39; i++) hall.tick(start + (i * 1000) / 30)
+  assert.equal(states().length, paused)
+})
+test('快照之间连续走路、播放声波与伤害动画，暂停、断流、重连不漂移', () => {
+  const { room, players, hall, begin } = party()
+  begin()
+  const source = room.games[0]
+  source.waves.push({ ...source.player, age: 0.05, radius: 120, gold: false, power: 1, hit: new Set() })
+  source.fx('text', source.player, '#fff', 15, '30')
+  hall.tick(start + 34)
+  const frame = players[0].messages.at(-1) as Frame
+  const original = JSON.stringify(frame)
+  const view = new Game(fresh(), 'scholar', 0, false, [])
+  const playback = new Playback()
+  const right = { x: 1, y: 0 }
+  playback.receive(view, frame, 0, 42)
+  playback.input(1, 0, right)
+  playback.render(view, right, 1 / 60, 16)
+  const { x } = view.player,
+    wave = view.waves[0].age,
+    fx = view.effects[0].age,
+    walk = view.walk
+  playback.render(view, right, 1 / 60, 32)
+  assert.ok(view.walk > walk && view.player.x > x)
+  assert.ok(view.waves[0].age > wave && view.effects[0].age > fx)
+  assert.equal(JSON.stringify(frame), original)
+  const still = view.player.x
+  playback.render(view, right, 1 / 60, 300)
+  assert.equal(view.player.x, still)
+  playback.receive(view, { ...frame, player: { x: 600, y: -30 } }, 350, 42)
+  assert.equal(view.player.x, 600)
+  playback.receive(view, { ...frame, wait: 15 }, 380, 42)
+  const paused = view.waves[0].age
+  playback.render(view, right, 1 / 60, 400)
+  assert.equal(view.waves[0].age, paused)
+  assert.deepEqual(view.player, frame.player)
+})
+test('弹道和拾取物按标识平滑移动，数组重排不串位', () => {
+  const { players, begin } = party()
+  begin()
+  const view = new Game(fresh(), 'scholar', 0, false, [])
+  const playback = new Playback()
+  const f = players[0].messages.at(-1) as Frame
+  const shot = (x: number, id: number) => ({ x, y: 0, id, type: 'orb', age: 0, dir: 0, enemy: false })
+  playback.receive(view, { ...f, shots: [shot(-90, 1), shot(0, 2)], drops: [[0, 0, 1, 0, 3]] }, 0, 0)
+  playback.receive(
+    view,
+    { ...f, state: { ...f.state, elapsed: 0.067 }, shots: [shot(30, 2)], drops: [[30, 0, 1, 0, 3]] },
+    67,
+    0,
+  )
+  playback.render(view, { x: 0, y: 0 }, 1 / 60, 70)
+  assert.equal(view.shots[0].x, -90)
+  assert.ok(view.shots[1].x > 0 && view.shots[1].x < 30)
+  assert.ok(view.drops[0].x > 0 && view.drops[0].x < 30)
+  for (let i = 1; i <= 5; i++) playback.render(view, { x: 0, y: 0 }, 1 / 60, 70 + 16 * i)
+  assert.equal(view.shots.length, 1)
+  assert.equal(view.shots[0].x, 30)
 })

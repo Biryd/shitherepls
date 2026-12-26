@@ -1,5 +1,6 @@
 import { Game, type Move } from './game'
-import { campuses, clock, dist, heroById, heroes, type Point } from './content'
+import { Playback } from './playback'
+import { campuses, clock, dist, heroById, heroes } from './content'
 import { fresh, save, settle } from './progress'
 import { unlockAudio, playSound } from './audio'
 import { portraits } from './sprites'
@@ -34,10 +35,12 @@ export class Multiplayer {
   private seq = 0
   private sent = 0
   private last = stopped
-  private pending: { seq: number; at: number; dir: Move }[] = []
+  private playback = new Playback()
+  private rtt = 0
+  private since = 0
+  private renders = 0
   private modal = ''
   private ended = false
-  private positions = new Map<number, Point>()
   private panelText = ''
   private code = ''
   private nick = store('nickname') || '同学' + Math.floor(1000 + Math.random() * 9000)
@@ -152,14 +155,19 @@ export class Multiplayer {
         store('seat', JSON.stringify(this.ticket))
         this.retry = 0
         this.seq = 0
-        this.pending = []
+        this.playback = new Playback()
         this.sent = 0
         this.modal = ''
         clearInterval(this.ping)
+        this.rtt = 0
+        this.send({ type: 'ping', sent: performance.now() })
         this.ping = window.setInterval(() => {
           if (performance.now() - this.lastHeard > 12500) ws.close()
-          else this.send({ type: 'ping', sent: Date.now() })
-        }, 4000)
+          else this.send({ type: 'ping', sent: performance.now() })
+        }, 2000)
+      } else if (msg.type === 'ping') {
+        const sample = Math.max(0, performance.now() - msg.sent)
+        this.rtt = this.rtt ? this.rtt * 0.65 + sample * 0.35 : sample
       } else if (msg.type === 'error') {
         if (msg.terminal) {
           const resume = !!this.ticket
@@ -202,7 +210,8 @@ export class Multiplayer {
     this.game = undefined
     this.frame = undefined
     this.modal = ''
-    this.positions.clear()
+    this.playback = new Playback()
+    el('perf').hidden = true
     for (const id of ['team', 'chat', 'quick', 'connection']) el(id).hidden = true
     set('pause', 'Ⅱ')
     el('pause').setAttribute('aria-label', '暂停')
@@ -337,59 +346,24 @@ export class Multiplayer {
       this.modal = ''
       this.ended = false
       this.seq = 0
-      this.pending = []
+      this.playback = new Playback()
       this.sent = 0
       this.last = stopped
       close()
       this.begin(this.game)
-      el('team').hidden = el('chat').hidden = false
+      el('team').hidden = el('chat').hidden = el('perf').hidden = false
+      this.since = performance.now()
+      this.renders = 0
+      set('perf', '')
       set('pause', '☰')
       el('pause').setAttribute('aria-label', '联机菜单')
       el('pause').title = '联机菜单 · P'
     } else if (this.retry === 0 && panel.open && el('title').textContent === '正在重连') close()
     this.frame = f
     const g = this.game!
-    Object.assign(g.build, f.build)
-    Object.assign(g, f.state, {
-      waves: f.waves,
-      areas: f.areas,
-      books: f.books,
-      shots: f.shots,
-      effects: f.effects,
-    })
-    if (f.drops)
-      g.drops.splice(0, g.drops.length, ...f.drops.map(([x, y, xp, coins]) => ({ x, y, xp, coins })))
-    const before = new Map(g.enemies.map((e) => [e.id, e]))
-    this.positions.clear()
-    const enemies = f.enemies.map(([id, kind, x, y, r, hp, max, bits, dir]) => {
-      const prev = before.get(id)
-      this.positions.set(id, { x, y })
-      return {
-        id,
-        kind,
-        x: prev?.x ?? x,
-        y: prev?.y ?? y,
-        r,
-        hp,
-        max,
-        dir,
-        phase: id * 1.618,
-        elite: !!(bits & 1),
-        boss: !!(bits & 2),
-        hurt: bits & 4,
-        stun: bits & 8,
-        marked: bits & 16,
-        second: !!(bits & 32),
-      }
-    })
-    Object.assign(g, { enemies })
-    g.peers = f.peers.map((p) => {
-      const old = g.peers.find((other) => other.id === p.id)
-      return { ...p, x: old?.x ?? p.x, y: old?.y ?? p.y }
-    })
-    this.pending = this.pending.filter((p) => p.seq > f.ack)
+    this.playback.receive(g, f, performance.now(), this.rtt)
     if (f.wait || g.down) {
-      this.pending = []
+      this.sent = 0
       this.last = stopped
     }
     for (const name of f.sounds) playSound(name)
@@ -499,8 +473,7 @@ export class Multiplayer {
     if (!force && elapsed < 125 && (elapsed < 33 || dist(dir, this.last) < 0.01)) return
     this.last = dir
     this.sent = now
-    this.pending.push({ seq: ++this.seq, at: now, dir })
-    if (this.pending.length > 12) this.pending.shift()
+    this.playback.input(++this.seq, now, dir)
     this.send({ type: 'move', run: this.frame!.run, seq: this.seq, ...dir })
   }
   act(type: 'skill' | 'dash' | 'use', input: Move) {
@@ -513,22 +486,22 @@ export class Multiplayer {
       f = this.frame
     if (!g || !f || this.ended) return
     const now = performance.now()
-    if (!f.wait && !g.down && !this.retry) this.move(panel.open ? stopped : input, now)
-    // Predict only movement that the server has not acknowledged. Combat stays authoritative.
-    const aim = { ...f.player }
-    this.pending.forEach((p, i) => {
-      const seconds = Math.max(0, (this.pending[i + 1]?.at ?? now) - Math.max(p.at, now - 130)) / 1000
-      aim.x += seconds * p.dir.x * g.build.speed
-      aim.y += seconds * p.dir.y * g.build.speed
-    })
-    const blend = (p: Point, target: Point, speed = 17) => {
-      const t = dist(p, target) > 260 ? 1 : 1 - Math.exp(-dt * speed)
-      p.x += (target.x - p.x) * t
-      p.y += (target.y - p.y) * t
+    if (this.retry) return
+    if (document.hidden) {
+      this.renders = 0
+      this.since = now
+      return
     }
-    blend(g.player, aim, 32)
+    this.renders++
+    if (now - this.since >= 1000) {
+      const fps = Math.round((this.renders * 1000) / (now - this.since))
+      set('perf', fps + ' FPS' + (this.rtt ? ' · ' + Math.round(this.rtt) + ' ms' : ''))
+      this.since = now
+      this.renders = 0
+    }
+    const dir = panel.open ? stopped : input
+    if (!f.wait && !g.down) this.move(dir, now)
+    this.playback.render(g, dir, dt, now)
     if (g.target >= 0 && dist(g.player, g.locations[g.target]) < 70) g.target = -1
-    for (const e of g.enemies) blend(e, this.positions.get(e.id)!)
-    g.peers.forEach((p, i) => blend(p, f.peers[i]))
   }
 }

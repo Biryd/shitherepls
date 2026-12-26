@@ -107,6 +107,17 @@ const inWorld = (p: Point, pad = 22) => {
   p.y = clamp(p.y, -bounds.y + pad, bounds.y - pad)
   return p
 }
+// The client can replay movement against the same walls without simulating combat.
+export function stepPosition(p: Point, sites: Point[], dir: number, distance: number) {
+  const next = inWorld(at(p, dir, distance))
+  for (let i = 0; i < 6; i++) {
+    const site = sites[i]
+    if (Math.abs(next.x - site.x) >= 136 || next.y >= site.y - 46 || next.y <= site.y - 197) continue
+    if (Math.abs(p.x - site.x) >= 136) next.x = p.x
+    else next.y = p.y
+  }
+  return next
+}
 export class Game {
   peers: import('./protocol').Peer[] = []
   self = 0
@@ -1007,13 +1018,12 @@ export class Game {
       this.walk += dt * 13
       this.aim = wasDashing ? this.dashDir : Math.atan2(move.y, move.x)
       if (Math.abs(Math.cos(this.aim)) > 0.08) this.facing = Math.sign(Math.cos(this.aim))
-      const next = inWorld(at(p, this.aim, wasDashing ? Math.min(dt, this.dashing) * 865 : speed * dt))
-      // 建筑物只挡住外墙，沿边缘滑动时仍能到达门口。
-      for (const site of this.locations.slice(0, 6)) {
-        if (Math.abs(next.x - site.x) >= 136 || next.y >= site.y - 46 || next.y <= site.y - 197) continue
-        if (Math.abs(p.x - site.x) >= 136) next.x = p.x
-        else next.y = p.y
-      }
+      const next = stepPosition(
+        p,
+        this.locations,
+        this.aim,
+        wasDashing ? Math.min(dt, this.dashing) * 865 : speed * dt,
+      )
       if (wasDashing) this.fx('line', p, '#7fffd7', 15, '', 0.22, next)
       Object.assign(p, next)
     }

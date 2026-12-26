@@ -61,7 +61,8 @@
 | `scene.ts`、`field.ts`、`sprites.ts` | PixiJS 场景、校园地面、人物和像素特效 |
 | `main.ts`、`ui.ts`、`audio.ts` | 输入、弹窗、界面、音效 |
 | `multiplayer.ts`、`protocol.ts` | 房间界面、重连、状态快照、插值和操作同步 |
-| `server.ts`、`rooms.ts` | WebSocket 服务、房间生命周期、每秒 30 次战斗计算和每秒 15 次状态推送 |
+| `server.ts`、`rooms.ts` | WebSocket 服务、房间生命周期，战斗中每秒计算和推送 30 次，升级暂停时降低发送频率 |
+| `playback.ts` | 本地预测移动，平滑播放队友、怪物、弹道和特效。左上角显示绘制帧率和网络往返延迟 |
 | `tests/coop.test.ts` | 组队、升级同步、救援、组合技和重连 |
 | `tests/game.test.ts` | 技能、首领、成长和完整时间轴模拟 |
 

@@ -53,6 +53,7 @@ export class Room {
   hard = false
   frame = 0
   until = 0
+  private menuChanged = false
   constructor(readonly code: string) {}
   get members() {
     return this.clients.filter((c) => !c.departed)
@@ -261,6 +262,7 @@ export class Room {
       if (m.type === 'reroll' && g.menu?.reroll && g.money >= 8) {
         g.reroll()
         c.version++
+        this.menuChanged = true
       }
       this.checkMenus(now)
       return
@@ -293,6 +295,7 @@ export class Room {
       const g = c.game!
       if (!g.alive) g.menu = undefined
       if (c.lastMenu !== g.menu) {
+        this.menuChanged = true
         c.version++
         c.lastMenu = g.menu
         changed = !!g.menu || changed
@@ -306,6 +309,7 @@ export class Room {
     }
   }
   private push(full = false) {
+    this.menuChanged = false
     const peers = this.members.map((s) => actor(s.game!, seat(s)))
     for (const c of this.members) {
       if (!c.link) continue
@@ -381,7 +385,7 @@ export class Room {
       }
       this.checkMenus(now)
     }
-    if ((this.until && this.frame % 10 === 0) || (!this.until && this.frame % 2 === 0)) this.push()
+    if (!this.until || this.menuChanged || this.frame % 10 === 0) this.push()
     return true
   }
 }

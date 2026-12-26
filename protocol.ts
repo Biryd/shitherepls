@@ -73,6 +73,14 @@ export type Frame = ReturnType<typeof snapshot>
 const round = Math.round
 const ms = (n: number) => round(n * 100) / 100
 const xy = (p: Point) => ({ x: round(p.x), y: round(p.y) })
+// Projectiles and pickups can disappear between packets. Array positions are not identities.
+const ids = new WeakMap<Point, number>()
+let nextId = 0
+function visualId(p: Point) {
+  let id = ids.get(p)
+  if (id === undefined) ids.set(p, (id = ++nextId))
+  return id
+}
 export function actor(g: Game, s: Seat): Peer {
   return {
     ...s,
@@ -116,9 +124,10 @@ export function snapshot(
     menu,
     wait,
     sounds: [...new Set(sounds)],
-    player: xy(g.player),
+    player: { x: ms(g.player.x), y: ms(g.player.y) },
+    dash: g.dashing > 0 ? { left: g.dashing, dir: g.aim } : undefined,
     state: {
-      elapsed: ms(g.elapsed),
+      elapsed: round(g.elapsed * 1000) / 1000,
       level: g.level,
       xp: ms(g.xp),
       needed: g.needed,
@@ -182,28 +191,35 @@ export function snapshot(
         e.kind === 7 ? ms(e.dir) : 0,
       ]),
     drops: includeDrops
-      ? g.drops.filter(near).map((d) => [round(d.x), round(d.y), d.xp, d.coins])
+      ? g.drops.filter(near).map((d) => [round(d.x), round(d.y), d.xp, d.coins, visualId(d)])
       : undefined,
     waves: team.flatMap((m) =>
       m.waves.map((w) => ({ ...xy(w), age: ms(w.age), gold: w.gold, radius: round(w.radius) })),
     ),
-    books: team.flatMap((m) => m.books.filter(near).map(xy)),
+    books: team.flatMap((m, owner) =>
+      m.books.flatMap((p, i) => (near(p) ? [{ ...xy(p), id: owner * 64 + i }] : [])),
+    ),
     shots: team.flatMap((m) =>
       m.shots
         .filter(near)
-        .map((s) => ({ ...xy(s), type: s.type, dir: ms(s.dir), enemy: s.enemy, age: ms(s.age) })),
+        .map((s) => ({
+          ...xy(s),
+          id: visualId(s),
+          type: s.type,
+          dir: ms(s.dir),
+          enemy: s.enemy,
+          age: ms(s.age),
+        })),
     ),
     areas: team.flatMap((m) =>
-      m.areas
-        .filter(near)
-        .map((a) => ({
-          ...xy(a),
-          type: a.type,
-          life: ms(a.life),
-          full: a.full,
-          r: round(a.r),
-          dir: ms(a.dir),
-        })),
+      m.areas.filter(near).map((a) => ({
+        ...xy(a),
+        type: a.type,
+        life: ms(a.life),
+        full: a.full,
+        r: round(a.r),
+        dir: ms(a.dir),
+      })),
     ),
     effects: team
       .flatMap((m) => m.effects.filter(near))
