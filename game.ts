@@ -40,6 +40,7 @@ export type Enemy = Point & {
   second: boolean
 }
 export type Shot = Point & {
+  resonated?: boolean
   type: string
   dir: number
   speed: number
@@ -51,7 +52,14 @@ export type Shot = Point & {
   age: number
   stun: number
 }
-export type Wave = Point & { radius: number; age: number; power: number; gold: boolean; hit: Set<number> }
+export type Wave = Point & {
+  radius: number
+  age: number
+  power: number
+  gold: boolean
+  hit: Set<number>
+  resonated?: boolean
+}
 export type Area = Point & {
   type: 'venom' | 'blast' | 'rush' | 'fire' | 'lock'
   r: number
@@ -100,6 +108,30 @@ const inWorld = (p: Point, pad = 22) => {
   return p
 }
 export class Game {
+  peers: import('./protocol').Peer[] = []
+  self = 0
+  // A party shares one arena. Weapons, cooldowns and choices belong to each player.
+  readonly party: Game[]
+  readonly coop: boolean
+  damageDone = 0
+  personalKills = 0
+  down = 0
+  rescue = 0
+  saved = 0
+  departed = false
+  private nextChorus = 30
+  get alive() {
+    return !this.departed && this.down === 0 && this.build.hp > 0
+  }
+  get partySize() {
+    return this.coop ? Math.max(1, this.party.filter((g) => !g.departed).length) : 1
+  }
+  private get center() {
+    return this.party[0]
+  }
+  private get factor() {
+    return 1 + (this.partySize - 1) * 0.5
+  }
   readonly build: Build
   readonly locations: Point[]
   readonly player = { x: 0, y: 0 }
@@ -169,13 +201,29 @@ export class Game {
     id: string,
     readonly campus = 0,
     readonly hard = false,
+    party?: Game[],
   ) {
+    this.coop = !!party
+    this.party = party ?? [this]
     this.build = new Build(heroById(id), profile)
     this.locations = campuses[campus].points.map(([x, y]) => ({ x, y }))
     this.deck = [0, 1, 2, 3]
     if (this.build.style === 'bark') this.deck.push(4)
-    for (let i = 0; i < 12; i++) this.spawn(0, at(origin, (i * TAU) / 12, 124 + Math.random() * 165))
+    if (party) {
+      if (party.length) {
+        this.enemies = party[0].enemies
+        this.drops = party[0].drops
+        this.sites = party[0].sites
+      }
+      party.push(this)
+    } else this.populate()
     if (this.build.bond) this.say('同桌助威 · 每 45 秒送来一轮援护')
+  }
+  populate() {
+    if (this.coop && this.party.some((g) => g.build.style === 'bark') && !this.deck.includes(4))
+      this.deck.push(4)
+    const count = Math.round(12 * this.factor)
+    for (let i = 0; i < count; i++) this.spawn(0, at(origin, (i * TAU) / count, 124 + Math.random() * 165))
   }
   get hero() {
     return this.build.hero
@@ -291,7 +339,8 @@ export class Game {
   retire() {
     this.finish(false)
   }
-  private challengeStart(name: string, goal: number) {
+  private challengeStart(name: string, goal: number): void {
+    if (this.coop && this !== this.center) return this.center.challengeStart(name, goal)
     this.challenge = { name, until: this.elapsed + 30, goal, start: this.kills }
     this.horde = Math.max(30, this.horde)
     this.say(name + ' · 30 秒击败 ' + goal + ' 只怪，奖励遗物')
@@ -305,29 +354,32 @@ export class Game {
       this.frenzy = 30
       this.say('家长会 · 怪物狂暴，经验翻倍')
     } else if (n === 3) {
-      const b = this.build
-      const o = pick(b.relicChoices().length ? b.relicChoices() : b.supplies())
-      this.queue.push({
-        title: '神秘小卖部',
-        sub: '支付相当于生命上限 20% 的当前生命',
-        list: [
-          opt(
-            o.name,
-            o.note,
-            '交换',
-            () => {
-              b.hp -= Math.ceil(b.max * 0.2)
-              o.apply()
-            },
-            b.hp <= Math.ceil(b.max * 0.2),
-          ),
-          opt('离开', '保留生命', '跳过', () => {}),
-        ],
-      })
+      for (const g of this.party) if (g.alive) g.offerTrade()
     } else if (n === 4) {
       this.build.grades = 25
       this.say('成绩公布 · 凡尔赛触发率 100%')
     }
+  }
+  private offerTrade() {
+    const b = this.build
+    const o = pick(b.relicChoices().length ? b.relicChoices() : b.supplies())
+    this.queue.push({
+      title: '神秘小卖部',
+      sub: '支付相当于生命上限 20% 的当前生命',
+      list: [
+        opt(
+          o.name,
+          o.note,
+          '交换',
+          () => {
+            b.hp -= Math.ceil(b.max * 0.2)
+            o.apply()
+          },
+          b.hp <= Math.ceil(b.max * 0.2),
+        ),
+        opt('离开', '保留生命', '跳过', () => {}),
+      ],
+    })
   }
   private shop() {
     const b = this.build
@@ -360,7 +412,7 @@ export class Game {
   interact() {
     const n = this.near
     if (this.result || this.menu || n < 0 || n > 6 || this.sites[n] > this.elapsed) return
-    if (n === 6 && this.challenge) {
+    if (n === 6 && this.center.challenge) {
       this.say('请先完成当前挑战')
       return
     }
@@ -373,10 +425,10 @@ export class Game {
         this.say('教学楼 · 击败黄金精英领取遗物')
         break
       case 1:
-        this.bonusLevels++
+        for (const g of this.party) if (g.down >= 0 && !g.departed) g.bonusLevels++
         break
       case 2:
-        this.triggerEvent(pick(this.build.style === 'bark' ? [0, 1, 2, 3, 4] : [0, 1, 2, 3]))
+        this.center.triggerEvent(pick(this.center.build.style === 'bark' ? [0, 1, 2, 3, 4] : [0, 1, 2, 3]))
         break
       case 3:
         this.build.heal(this.build.max * 0.5)
@@ -395,7 +447,7 @@ export class Game {
         break
     }
     this.sound.push('coin')
-    this.nextMenu()
+    for (const g of this.party) if (g.alive) g.nextMenu()
   }
   private schedule(dt: number) {
     const time = this.elapsed
@@ -443,21 +495,21 @@ export class Game {
       (this.kills - this.challenge.start >= this.challenge.goal || time >= this.challenge.until)
     ) {
       const ok = this.kills - this.challenge.start >= this.challenge.goal
-      if (ok) this.pendingRelics++
+      if (ok) for (const g of this.party) if (g.alive) g.pendingRelics++
       this.say(this.challenge.name + (ok ? '完成 · 获得遗物' : '结束 · 下次再战'))
       this.challenge = undefined
     }
     if ((this.danger || this.exercise > 0) && this.nextFog <= time) {
       this.nextFog = time + (this.exercise > 0 ? 1.8 : 3.6)
-      this.zone('fire', this.player, 66, 1.1, 28)
+      for (const g of this.party) if (g.alive) this.zone('fire', g.player, 66, 1.1, 28)
       if (this.danger)
         for (let i = 0; i < 3; i++) this.zone('fire', at(this.player, i * 2.1 + time, 155), 58, 1.15, 28)
     }
     this.nextSpawn -= dt
     if (this.nextSpawn <= 0) {
-      this.nextSpawn += Math.max(0.14, 0.47 - time * 0.00048) * (this.hard ? 0.84 : 1)
+      this.nextSpawn += (Math.max(0.14, 0.47 - time * 0.00048) * (this.hard ? 0.84 : 1)) / this.factor
       const count = (this.horde > 0 ? 3 : 1) + (time > 600 ? 1 : 0) + (this.challenge ? 1 : 0)
-      for (let i = 0; i < count && this.enemies.length < 155; i++) {
+      for (let i = 0; i < count && this.enemies.length < 155 * this.factor; i++) {
         const types = [0, 0, 0, 0, 0, 1, 1, 2, 3, 4, 5, 7, 6]
         const max =
           time < 24
@@ -488,13 +540,14 @@ export class Game {
         (boss ? 1 : 1 + t * 0.004 + t * t * 0.000006) *
         (elite ? 12 : 1) *
         (this.hard ? 1.45 : 1) *
-        (this.campus ? 1.12 : 1),
+        (this.campus ? 1.12 : 1) *
+        (1 + (this.partySize - 1) * (boss ? 0.8 : 0.2)),
     )
     const r = boss ? 38 : elite ? 28 : kind === 2 ? 22 : 15
     let p = where ? pos(where) : this.spawnPoint()
     const e: Enemy = {
       ...inWorld(p, r),
-      id: ++this.sequence,
+      id: ++this.center.sequence,
       kind,
       max,
       hp: max,
@@ -521,11 +574,12 @@ export class Game {
     return e
   }
   private spawnPoint() {
+    const player = this.coop ? (pick(this.party.filter((g) => g.alive)) ?? this).player : this.player
     for (let i = 0; i < 8; i++) {
-      const q = inWorld(at(this.player, Math.random() * TAU, 370 + Math.random() * 135))
-      if (dist(q, this.player) > 300) return q
+      const q = inWorld(at(player, Math.random() * TAU, 370 + Math.random() * 135))
+      if (dist(q, player) > 300 && this.party.every((g) => !g.alive || dist(q, g.player) > 160)) return q
     }
-    return at(this.player, angle(this.player, origin), 340)
+    return at(player, angle(player, origin), 340)
   }
   private zone(
     type: Area['type'],
@@ -539,7 +593,7 @@ export class Game {
     this.areas.push({ ...pos(p), type, r, life, full: life, power, cd: 0, owner, dir })
   }
   private hitPlayer(power: number, source?: Enemy) {
-    if (this.invincible > 0 || this.result) return
+    if (this.invincible > 0 || this.result || !this.alive) return
     const b = this.build
     const dmg = Math.max(2, Math.round((power * (this.hard ? 1.25 : 1) * 30) / (30 + b.armor)))
     b.hp -= dmg
@@ -561,7 +615,13 @@ export class Game {
         this.say('免死假条生效 · 恢复一半生命')
       } else {
         b.hp = 0
-        this.finish(false)
+        if (this.coop) {
+          this.down = 30
+          this.dashing = 0
+          this.moving = false
+          this.books.length = 0
+          if (this.build.style === 'bark') this.speak('你们先打，我这次状态不好。')
+        } else this.finish(false)
       }
     }
   }
@@ -579,6 +639,7 @@ export class Game {
           ((e.boss || e.elite) && b.relics.includes('ring') ? 1.45 : 1),
       ),
     )
+    this.damageDone += Math.min(value, Math.ceil(e.hp))
     e.hp -= value
     e.hurt = 0.105
     if (!e.boss) e.stun = Math.max(e.stun, stun * (e.elite ? 0.45 : 1))
@@ -598,7 +659,8 @@ export class Game {
         0.4,
       )
     if (e.hp <= 0) {
-      this.kills++
+      this.personalKills++
+      for (const g of this.party) g.kills++
       this.fx('sparks', e, e.boss ? '#ffd155' : '#ff737a', e.r * 1.7)
       if (this.drops.length > 440) {
         const oldest = this.drops.shift()!
@@ -619,16 +681,22 @@ export class Game {
         }
       }
       if (e.elite || e.boss) {
-        this.money += 10
-        this.pendingRelics++
-        b.heal(b.max * 0.2)
+        for (const g of this.party)
+          if (g.alive) {
+            g.money += 10
+            g.pendingRelics++
+            g.build.heal(g.build.max * 0.2)
+          }
         this.say('击败' + (e.boss ? enemyNames[e.kind] : '精英') + ' · 奖励遗物')
         if (e.boss) {
-          this.bosses++
+          for (const g of this.party) g.bosses++
           this.sound.push('bell')
         }
       }
-      if (e.kind === 10) this.finish(true)
+      if (e.kind === 10) {
+        if (this.coop) this.center.win = true
+        else this.finish(true)
+      }
     }
     if (wave && crit && b.form === '精神攻击') {
       this.ring(e, 90, '#ffc647')
@@ -802,11 +870,11 @@ export class Game {
   private attack(dt: number) {
     const b = this.build
     this.nextFire -= dt
-    if (this.nextFire <= 0) {
+    if (this.alive && this.nextFire <= 0) {
       this.mainAttack()
       this.nextFire += b.interval
     }
-    for (const k of keys(b.weapons)) {
+    for (const k of this.alive ? keys(b.weapons) : []) {
       const n = b.weapons[k]!
       if (k === 'book') {
         const second = !!b.forms.book
@@ -856,10 +924,12 @@ export class Game {
       for (let step = 0; step < steps && s.life > 0; step++) {
         Object.assign(s, at(s, s.dir, (s.speed * dt) / steps))
         if (s.enemy) {
-          if (dist(s, this.player) < 21) {
-            this.hitPlayer(s.power)
-            s.life = 0
-          }
+          for (const g of this.party)
+            if (g.alive && dist(s, g.player) < 21) {
+              g.hitPlayer(s.power)
+              s.life = 0
+              break
+            }
           continue
         }
         for (const e of this.enemies) {
@@ -1032,7 +1102,7 @@ export class Game {
       }
       if (a.type === 'fire' || a.type === 'blast') {
         this.ring(a, a.r, '#ff4f67')
-        if (dist(a, this.player) < a.r + 10) this.hitPlayer(a.power)
+        for (const g of this.party) if (g.alive && dist(a, g.player) < a.r + 10) g.hitPlayer(a.power)
         if (a.type === 'blast' && owner) owner.hp = 0
       }
       this.areas.splice(i, 1)
@@ -1045,7 +1115,25 @@ export class Game {
         this.enemies.splice(i, 1)
         continue
       }
-      const d = dist(e, this.player)
+      let target: Game = this
+      let d = this.alive ? dist(e, this.player) : Infinity
+      if (this.coop) {
+        for (const g of this.party)
+          if (g.alive) {
+            const range = dist(e, g.player)
+            if (range < d) {
+              target = g
+              d = range
+            }
+          }
+        if (!Number.isFinite(d)) break
+        if (e.elite)
+          for (const g of this.party)
+            if (g.alive && g.damageDone > target.damageDone && dist(e, g.player) < 560) {
+              target = g
+              d = dist(e, g.player)
+            }
+      }
       if (d > 880 && !e.boss && !e.elite) {
         Object.assign(e, this.spawnPoint())
         continue
@@ -1059,12 +1147,12 @@ export class Game {
         e.charge -= dt
         Object.assign(e, at(e, e.dir, dt * 720))
       } else if (e.stun <= 0) {
-        const desired = angle(e, this.player)
+        const desired = angle(e, target.player)
         if (e.kind === 7) {
           const diff = desired - e.dir
           e.dir += clamp(Math.atan2(Math.sin(diff), Math.cos(diff)), -dt * 1.1, dt * 1.1)
         } else e.dir = desired
-        this.brain(e, d)
+        target.brain(e, d)
         const standOff = e.kind === 3 || e.kind === 6 || e.kind === 9
         const speed =
           e.speed *
@@ -1094,13 +1182,15 @@ export class Game {
         }
       }
       inWorld(e, e.r)
-      if (e.stun <= 0 && e.hurt <= 0 && dist(e, this.player) < e.r + 13) {
-        this.hitPlayer((e.boss ? 37 : e.elite ? 30 : e.kind === 2 ? 24 : 14) + this.elapsed * 0.012, e)
-        if (!e.boss) {
-          e.vx = -Math.cos(e.dir) * 480
-          e.vy = -Math.sin(e.dir) * 480
-        }
-      }
+      if (e.stun <= 0 && e.hurt <= 0)
+        for (const g of this.party)
+          if (g.alive && dist(e, g.player) < e.r + 13) {
+            g.hitPlayer((e.boss ? 37 : e.elite ? 30 : e.kind === 2 ? 24 : 14) + this.elapsed * 0.012, e)
+            if (!e.boss) {
+              e.vx = -Math.cos(e.dir) * 480
+              e.vy = -Math.sin(e.dir) * 480
+            }
+          }
     }
   }
   private collect(dt: number) {
@@ -1115,8 +1205,11 @@ export class Game {
         drop.y += (this.player.y - drop.y) * t
         continue
       }
-      this.xp += drop.xp * (1 + 0.2 * b.item('notebook'))
-      this.money += drop.coins * (b.relics.includes('wallet') ? 2 : 1)
+      for (const g of this.party)
+        if (!g.departed && g.down >= 0) {
+          g.xp += drop.xp * (1 + 0.2 * b.item('notebook'))
+          g.money += drop.coins * (g.build.relics.includes('wallet') ? 2 : 1)
+        }
       if (drop.coins)
         this.fx(
           'text',
@@ -1129,8 +1222,7 @@ export class Game {
       this.drops.splice(i, 1)
     }
   }
-  tick(move: Move, dt: number) {
-    if (this.result || this.menu) return
+  private timersTick(dt: number) {
     this.elapsed += dt
     const b = this.build
     for (const key of ['dashCD', 'skillCD', 'fast', 'grades', 'frenzy'] as const)
@@ -1148,13 +1240,110 @@ export class Game {
       this[key] = Math.max(0, this[key] - dt)
     if (this.elapsed >= this.nextHeal) {
       this.nextHeal += 5
-      if (b.relics.includes('bottle')) b.heal(b.max * 0.03)
+      if (this.alive && b.relics.includes('bottle')) b.heal(b.max * 0.03)
     }
     for (let i = this.effects.length - 1; i >= 0; i--) {
       const fx = this.effects[i]
       fx.age += dt
       if (fx.age >= fx.life) this.effects.splice(i, 1)
     }
+  }
+  // Only the server calls this. Advance shared systems exactly once per tick.
+  tickParty(inputs: Move[], dt: number) {
+    if (this.center !== this || !this.coop) throw new Error('Invalid arena')
+    const live = this.party.filter((g) => g.alive)
+    const hasBark = live.some((g) => g.build.style === 'bark')
+    const hasBurst = live.some((g) => g.build.style === 'burst')
+    for (const [i, g] of this.party.entries()) {
+      g.timersTick(dt)
+      g.build.squadRate = hasBark && hasBurst && g.build.style !== 'rebound' ? 1.2 : 1
+      if (g.alive) g.move(inputs[i], dt)
+    }
+    this.schedule(dt)
+    for (const g of this.party) {
+      if (g !== this) {
+        g.phase = this.phase
+        g.danger = this.danger
+        g.exercise = this.exercise
+        g.frenzy = this.frenzy
+        g.horde = this.horde
+        g.challenge = this.challenge
+        g.build.fast = this.build.fast
+        if (g.build.style === 'bark') g.build.grades = this.build.grades
+      }
+      if (!g.alive) g.nextFire = 0.5
+      g.attack(dt)
+      g.hazards(dt)
+    }
+    this.combo(live)
+    this.chase(dt)
+    for (const g of this.party) if (g.alive) g.collect(dt)
+    for (const g of this.party) {
+      if (g.down > 0 && !g.departed) {
+        const helper = this.party.find((other) => other.alive && dist(other.player, g.player) <= 84)
+        g.rescue = helper ? g.rescue + dt : 0
+        g.down -= dt
+        if (helper && g.rescue >= 3 - 1e-6) {
+          g.down = g.rescue = 0
+          g.invincible = 3
+          g.build.hp = Math.ceil(g.build.max * 0.3)
+          helper.saved++
+          helper.say('救援成功！')
+          g.say('已复活 · 3 秒无敌')
+          g.ring(g.player, 110, '#55ffb5')
+        } else if (g.down <= 1e-6) {
+          g.down = -1
+          g.rescue = 0
+          g.say('救援超时 · 正在观战')
+        }
+      }
+      if (g.alive) g.nextMenu()
+    }
+  }
+  private combo(live: Game[]) {
+    const barks = live.filter((g) => g.build.style === 'bark')
+    if (!barks.length) return
+    if (barks.length === 4 && this.elapsed >= this.nextChorus) {
+      this.nextChorus = this.elapsed + 30
+      for (const g of barks) {
+        g.say('犬吠交响曲！')
+        g.ring(g.player, 740)
+        for (const enemy of this.enemies) g.damage(enemy, g.build.power * 5, 1.8)
+      }
+    }
+    const radius = (w: Wave) => w.radius * (1 - (1 - Math.min(1, w.age / 0.48)) ** 2)
+    for (const [i, g] of barks.entries())
+      for (const wave of g.waves) {
+        if (wave.age < 0) continue
+        const r = radius(wave)
+        for (const mate of live)
+          if (mate !== g)
+            for (const shot of mate.shots) {
+              if (
+                shot.resonated ||
+                !['ball', 'hoop'].includes(shot.type) ||
+                Math.abs(dist(shot, wave) - r) > 45
+              )
+                continue
+              shot.resonated = true
+              mate.ring(shot, 108)
+              mate.splash(shot, 108, shot.power * 1.6, 0.3)
+            }
+        if (wave.resonated) continue
+        for (const mate of barks.slice(i + 1)) {
+          const other = mate.waves.find((w) => !w.resonated && w.age >= 0 && dist(w, wave) <= radius(w) + r)
+          if (!other) continue
+          wave.resonated = other.resonated = true
+          const p = { x: (wave.x + other.x) / 2, y: (wave.y + other.y) / 2 }
+          g.ring(p, 176, '#ec91ff')
+          g.splash(p, 176, (wave.power + other.power) * 0.6, 0.35)
+          break
+        }
+      }
+  }
+  tick(move: Move, dt: number) {
+    if (this.result || this.menu) return
+    this.timersTick(dt)
     this.move(move, dt)
     this.schedule(dt)
     this.attack(dt)

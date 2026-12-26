@@ -2,6 +2,7 @@ import { Application } from 'pixi.js'
 import { loadArt } from './sprites'
 import { loadMap } from './field'
 import { Game } from './game'
+import { Multiplayer } from './multiplayer'
 import { readProfile, save } from './progress'
 import { playSound, unlockAudio } from './audio'
 import { Scene, el } from './scene'
@@ -20,6 +21,7 @@ const profile = readProfile()
 let game: Game | undefined
 let scene: Scene
 let menus: Menus
+let online: Multiplayer
 function release() {
   keys.clear()
   pointer = undefined
@@ -49,13 +51,17 @@ function play() {
   close()
   profile.favorite = menus.hero.id
   save(profile)
-  game = new Game(profile, menus.hero.id, menus.campus, menus.hard)
+  begin(new Game(profile, menus.hero.id, menus.campus, menus.hard))
+  scene.draw(game!)
+  display(game!)
+}
+function begin(g: Game) {
+  release()
+  game = g
   lobby.hidden = true
   document.body.classList.remove('in-lobby')
   app.resize()
   scene.resize(arena.clientWidth, arena.clientHeight)
-  scene.draw(game)
-  display(game)
 }
 function end(g: Game) {
   save(profile)
@@ -65,11 +71,13 @@ function end(g: Game) {
 function pause() {
   if (game && !panel.open && !game.result) {
     release()
-    menus.pause(game)
+    if (online.game) online.pause()
+    else menus.pause(game)
   }
 }
 function onKey(e: KeyboardEvent) {
   if (e.altKey || e.metaKey || e.ctrlKey) return
+  if (e.target instanceof HTMLInputElement && e.code !== 'Escape') return
   if (menus.key(e)) return
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault()
   if (e.repeat) return
@@ -101,13 +109,16 @@ function onKey(e: KeyboardEvent) {
     case 'Space':
     case 'ShiftLeft':
     case 'ShiftRight':
-      game.dash(move())
+      if (online.game) online.act('dash', move())
+      else game.dash(move())
       return
     case 'KeyQ':
-      game.activate()
+      if (online.game) online.act('skill', move())
+      else game.activate()
       return
     case 'KeyE':
-      game.interact()
+      if (online.game) online.act('use', move())
+      else game.interact()
       if (game.menu) menus.follow(game)
       return
     default:
@@ -134,18 +145,21 @@ async function main() {
   scene = new Scene(app.stage)
   scene.reset()
   menus = new Menus(profile, play, home, end)
+  online = new Multiplayer(menus, begin, home)
   start.disabled = false
   app.renderer.on('resize', () => scene.resize(arena.clientWidth, arena.clientHeight))
   window.addEventListener('keydown', onKey)
   window.addEventListener('keyup', (e) => keys.delete(e.code))
   window.addEventListener('blur', release)
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) pause()
+    if (document.hidden) online.game ? release() : pause()
   })
   const click = (id: string, act: (g: Game) => void) => {
     const run = () => {
       if (!game || panel.open) return
-      act(game)
+      if (online.game && (id === 'use' || id === 'dash' || id === 'active'))
+        online.act(id === 'active' ? 'skill' : id, move())
+      else act(game)
       if (game.menu || game.result) menus.follow(game)
       el(id).blur()
     }
@@ -182,6 +196,13 @@ async function main() {
   }
   app.ticker.add((ticker) => {
     if (!game) return
+    if (online.game) {
+      if (panel.open) release()
+      online.render(move(), ticker.deltaMS / 1000)
+      scene.draw(game)
+      display(game)
+      return
+    }
     if (panel.open) {
       release()
       return

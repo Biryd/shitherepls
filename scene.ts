@@ -1,5 +1,6 @@
 import { ColorMatrixFilter, Container, Sprite, Texture } from 'pixi.js'
-import { bounds, clamp, places, TAU, angle, dist, type Point } from './content'
+import { bounds, clamp, places, TAU, angle, dist, heroById, type Point } from './content'
+import { colors } from './protocol'
 import type { Game } from './game'
 import { terrain } from './field'
 import { heroHeight, textures, waveTexture } from './sprites'
@@ -65,6 +66,13 @@ export function mapView(g: Game, canvas: HTMLCanvasElement, large = false) {
     c.fillStyle = '#fe4363'
     c.fillRect(X(g.boss) - 5, Y(g.boss) - 5, 10, 10)
   }
+  for (const p of g.peers) {
+    if (p.id === g.self || p.down < 0) continue
+    const tint = p.down ? '#ff5468' : colors[p.id - 1]
+    circle(c, { x: X(p), y: Y(p) }, large ? 8 : 5, '#0b142e', 2, tint)
+    if (large) textAt(c, p.name, X(p), Y(p) - 14, 17, tint)
+  }
+  if (g.down < 0) return
   const x = X(g.player),
     y = Y(g.player)
   c.fillStyle = '#071323'
@@ -177,13 +185,14 @@ export class Scene {
       z = this.zoom,
       w = this.canvas.width,
       h = this.canvas.height
+    const center = g.down < 0 ? (g.peers.find((p) => !p.down) ?? p) : p
     const cam = {
       x: clamp(
-        p.x,
+        center.x,
         -bounds.x + Math.min(150, this.padX * 0.34),
         bounds.x - Math.min(150, this.padX * 0.34),
       ),
-      y: clamp(p.y, -bounds.y + 110, bounds.y - 110),
+      y: clamp(center.y, -bounds.y + 110, bounds.y - 110),
     }
     const ox = Math.round(w / 2 - cam.x * z),
       oy = Math.round(h / 2 - cam.y * z)
@@ -257,7 +266,23 @@ export class Scene {
       }
       if (e.marked > 0) circle(c, e, e.r + 5, '#ff99cf', 3)
     }
-    this.shadow(p, 44, 27)
+    for (const peer of g.peers) {
+      if (peer.id === g.self || peer.down < 0 || !seen(peer)) continue
+      const h = heroById(peer.hero)
+      this.shadow(peer, 44, 27)
+      const mate = this.put(
+        h.id,
+        peer.x,
+        peer.y + 29 - (peer.moving ? Math.abs(Math.sin(peer.walk)) * 5 : 0),
+        heroHeight(h),
+        !peer.online || peer.down > 0 ? 0.55 : peer.invincible > 0 && Math.floor(t * 10) % 2 ? 0.65 : 1,
+        peer.down ? 0xff8080 : 0xffffff,
+        (peer.moving ? Math.sin(peer.walk) * 0.08 : 0) - peer.facing * peer.bark * 0.32,
+      )
+      mate.anchor.set(h.art === 'scholar' ? 0.483 : h.art === 'hood' ? 0.65 : 0.5, 0.97)
+      mate.scale.x *= peer.facing * (h.art === 'scholar' ? -1 : 1)
+    }
+    if (g.down >= 0) this.shadow(p, 44, 27)
     const hero = this.put(
       g.hero.id,
       p.x,
@@ -267,6 +292,11 @@ export class Scene {
       g.flash > 0 ? 0xff7659 : 0xffffff,
       (g.moving ? Math.sin(g.walk) * 0.08 : 0) - g.facing * g.bark * 0.32,
     )
+    if (g.down < 0) hero.visible = false
+    else if (g.down > 0) {
+      hero.alpha = 0.55
+      hero.tint = 0xff8080
+    }
     const iced = g.profile.skin.includes(g.hero.id) ? hero : undefined
     if (this.icedSprite !== iced) {
       if (this.icedSprite) this.icedSprite.filters = null
@@ -387,6 +417,47 @@ export class Scene {
       textAt(c, left > 0 ? Math.ceil(left) + 's' : i === 7 ? '15:00' : '◆', site.x, site.y + 6, 16, col)
       textAt(c, places[i][0], site.x, site.y - 36, 19, col)
     }
+    for (const peer of g.peers) {
+      if (peer.down < 0) continue
+      const mine = peer.id === g.self
+      const point = mine ? p : peer
+      const tint = peer.down ? '#ff6979' : colors[peer.id - 1]
+      if (!seen(point, -32)) {
+        if (!peer.down) continue
+        const dir = angle(cam, point)
+        const d = Math.min(
+          (this.padX - 64) / Math.abs(Math.cos(dir)),
+          (this.padY - 84) / Math.abs(Math.sin(dir)),
+        )
+        textAt(
+          c,
+          '救援 ' + Math.ceil(peer.down) + 's',
+          cam.x + d * Math.cos(dir),
+          cam.y + d * Math.sin(dir),
+          18,
+          tint,
+        )
+        continue
+      }
+      const x = point.x,
+        y = point.y - heroHeight(heroById(peer.hero)) + 21
+      const name = peer.name.length > 6 ? peer.name.slice(0, 5) + '…' : peer.name
+      textAt(
+        c,
+        peer.down ? '救援 ' + Math.ceil(peer.down) + 's' : name + (mine ? ' · 你' : ''),
+        x,
+        y - 7,
+        14,
+        tint,
+      )
+      c.fillStyle = '#0c192b'
+      c.fillRect(x - 25, y - 4, 50, 7)
+      c.fillStyle = peer.down ? '#69ffce' : tint
+      c.fillRect(x - 24, y - 3, 48 * (peer.down ? peer.rescue / 3 : peer.hp / peer.max), 5)
+      if (peer.down) circle(c, point, 84, tint, 2, '#ff707021')
+      if (peer.message || (!mine && peer.phrase))
+        textAt(c, peer.message || peer.phrase, x, y - 26, 16, '#ffe990')
+    }
     // 目的地不在屏幕上时将方向和距离固定在视野内。
     const destination = g.locations[g.target]
     const target = destination ?? g.boss
@@ -432,7 +503,7 @@ export class Scene {
       if (talk.textContent !== g.phrase) talk.textContent = g.phrase
       const a = talk.offsetWidth,
         l = clamp(x - a / 2, 8, w - a - 8)
-      const top = y - 60 * z - talk.offsetHeight - 8
+      const top = y - (g.self ? 100 : 60) * z - talk.offsetHeight - 8
       talk.style.left = l + 'px'
       talk.style.top = (top < 4 ? y + 40 * z + 8 : top) + 'px'
       talk.classList.toggle('below', top < 4)

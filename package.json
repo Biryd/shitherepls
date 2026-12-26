@@ -2,15 +2,20 @@
   "name": "survival-demo",
   "private": true,
   "scripts": {
-    "test": "esbuild tests/game.test.ts --bundle --platform=node --outfile=node_modules/.cache/campus.test.cjs && node node_modules/.cache/campus.test.cjs",
-    "build": "tsc --noEmit && npm run bundle -- --minify",
+    "test": "esbuild tests/game.test.ts --bundle --platform=node --loader:.webp=empty --outfile=node_modules/.cache/campus.test.cjs && node node_modules/.cache/campus.test.cjs",
+    "build": "tsc --noEmit && npm run bundle -- --minify && npm run build:server",
+    "build:server": "esbuild server.ts --bundle --platform=node --loader:.webp=empty --target=node24 --outfile=server.cjs",
+    "dev:online": "npm run build && node server.cjs",
     "bundle": "esbuild main.ts --bundle --target=es2020 --loader:.webp=dataurl --loader:.wav=dataurl --loader:.woff2=dataurl --loader:.txt=text --outfile=game.js",
     "dev": "npm run bundle -- --watch"
   },
   "dependencies": {
-    "pixi.js": "8.24.0"
+    "pixi.js": "8.24.0",
+    "ws": "^8.23.4"
   },
   "devDependencies": {
+    "@types/node": "^24.19.5",
+    "@types/ws": "^8.18.2",
     "esbuild": "^0.27.0",
     "typescript": "^5.9.3"
   }

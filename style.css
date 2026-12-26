@@ -226,7 +226,7 @@ dialog .primary { color:#35241c; border-color:#132037 }
 .in-lobby #arena > * {display:none!important}
 .coin {display:inline-block; width:.78em;height:.84em;border:2px solid #ffffa3; background:#ffac25;box-shadow:2px 2px #a55422,inset 3px 0 #ffe852;transform:none;clip-path:polygon(20% 0,80% 0,80% 13%,100% 13%,100% 87%,80% 87%,80% 100%,20% 100%,20% 87%,0 87%,0 13%,20% 13%)}
 #toolbar {display:flex;gap:9px;position:absolute;top:14px;left:16px;z-index:1}
-#toolbar button,.setup button,#minimap,#inventory,#use,#actions button{background:#091830e8;clip-path:var(--corner);border:2px solid #779ac6;gap:8px;padding:0 14px;min-height:40px;font-size:18px;color:#ebf2ff;box-shadow:inset 0 -4px #040d25}
+#toolbar button,.setup button,#minimap,#inventory,#use,#actions button,#chat{background:#091830e8;clip-path:var(--corner);border:2px solid #779ac6;gap:8px;padding:0 14px;min-height:40px;font-size:18px;color:#ebf2ff;box-shadow:inset 0 -4px #040d25}
 #toolbar button+button,.setup button+button,#actions button+button{margin:0}
 #growth,#bank,#cash,.score b{color:#ffdb68}
 #toolbar button:hover,.setup button:hover,#inventory:hover,#minimap:hover{border-color:var(--gold)}
@@ -398,4 +398,37 @@ h1{font-size:min(14vw,10.1vh,88px)}
 @media(max-width:480px){
   #hud #time{left:45%;font-size:18px}
   #hud .money{font-size:14px}
+}
+/* 联机入口与组队面板 */
+.modes{display:grid;grid-template-columns:1.44fr 1fr 1fr;width:min(94vw,625px);gap:9px;margin-top:1.8vh}
+.modes #start{width:100%;min-width:0;margin:0;letter-spacing:0;font-size:clamp(17px,3.2vh,27px)}
+.modes #join,.modes #create{background:#172e56;clip-path:var(--corner);border:3px solid #87bbff;box-shadow:inset 0 -5px #0c1c3c;color:#e4f2ff;font-size:clamp(16px,2.6vh,22px);white-space:nowrap}
+.modes #create{color:#86ffde;border-color:#50e0c4;background:#133e4b}
+.room-form{display:grid;gap:10px}
+.room-form input,.invite{user-select:text;font:inherit;color:#fff;min-width:0;width:100%;background:#081634;border:2px solid #58739b;padding:10px 12px;margin-top:6px;outline-color:var(--mint)}
+#content .error{color:#ff9880;font-size:16px}
+#content .crew{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:10px 0}
+.crew article{min-width:0;background:#0a1835;border:2px dashed #445575;padding:9px 3px;text-align:center;color:#7e96bd;display:flex;flex-direction:column;justify-content:center;align-items:center;min-height:134px;gap:5px}
+.crew .filled{border:2px solid currentColor;background:linear-gradient(#183257,#0b1834)}
+.crew img{height:62px;max-width:100%;object-fit:contain}
+.crew strong,.crew small{font-size:16px;font-weight:normal;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:100%}
+.crew small{color:#e6efff}
+#content .room-note{font-size:16px;color:#99c3ed;line-height:1.4}
+#content .bond{font-size:16px;color:var(--mint);padding:2px 0}
+#chat{left:12px;bottom:74px}
+#quick{display:grid;gap:4px;position:absolute;left:12px;bottom:122px;z-index:4}
+#quick button,#connection{background:#0d2141ef;color:var(--mint);font-size:17px;border:2px solid #548cb6;padding:8px 12px}
+#mission #team{margin-top:6px;font-size:14px;max-width:43vw}
+#team span{display:block;line-height:1.42;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#connection{position:absolute;bottom:23%;z-index:4;left:50%;transform:translateX(-50%);pointer-events:none;width:max-content;max-width:92vw;text-align:center}
+@media(max-width:560px){
+ .modes{gap:4px}
+ .modes #start{padding:6px 2px 9px;font-size:17px;gap:4px}
+ .modes #create,.modes #join{font-size:15px}
+ #content .crew{gap:3px}
+ .crew article{min-height:103px;padding:6px 1px}
+ .crew strong,.crew small{font-size:13px}
+ .crew img{height:49px}
+ #mission #team{font-size:12px}
+ #chat{left:6px;bottom:62px}
 }

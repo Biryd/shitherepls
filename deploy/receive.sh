@@ -20,7 +20,7 @@ trap cleanup EXIT
 ulimit -f 16384
 cat > "$stage/upload.tar"
 echo "$digest  $stage/upload.tar" | sha256sum --check --status
-for file in index.html game.js style.css; do
+for file in index.html game.js style.css server.cjs; do
   tar -xOf "$stage/upload.tar" -- "$file" > "$stage/$file"
   test -s "$stage/$file"
 done
@@ -28,6 +28,7 @@ rm "$stage/upload.tar"
 grep -Fq "./game.js?v=${sha:0:12}" "$stage/index.html"
 grep -Fq "./style.css?v=${sha:0:12}" "$stage/index.html"
 chmod 755 "$stage"
+/opt/second-game-node/bin/node --check "$stage/server.cjs"
 
 # One rename publishes the complete release. Restore the previous link on failure.
 previous=$(readlink current)
@@ -39,6 +40,13 @@ check_site() {
   for file in index.html game.js style.css; do
     curl -fsS --max-time 5 "http://127.0.0.1/${file/index.html/}" | cmp "$stage/$file" - || return 1
   done
+  for attempt in {1..15}; do
+    if curl -fs --max-time 2 http://127.0.0.1/healthz | grep -Fq "${sha:0:12}"; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
 }
 if ! check_site; then
   ln -s "$previous" "$stage/rollback"
@@ -48,6 +56,6 @@ if ! check_site; then
 fi
 echo "Published $sha"
 if [[ "$previous" == actions.* ]]; then
-  rm -f "$previous/index.html" "$previous/style.css" "$previous/game.js"
+  rm -f "$previous/index.html" "$previous/style.css" "$previous/game.js" "$previous/server.cjs"
   rmdir "$previous"
 fi

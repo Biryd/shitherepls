@@ -1,4 +1,5 @@
 import test from 'node:test'
+import './coop.test'
 import assert from 'node:assert/strict'
 import { Game, timeline, milestones } from '../game'
 import { Build } from '../abilities'

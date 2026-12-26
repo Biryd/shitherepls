@@ -21,6 +21,7 @@ export const opt = (
 ): Option => ({ name, note, tag, apply, disabled })
 export const masteryNames = { bark: '狗王降临', burst: '千机连弩', rebound: '篮下霸主' }
 export class Build {
+  squadRate = 1
   weapons: Partial<Record<Weapon, number>> = {}
   items: Partial<Record<Passive, number>> = {}
   relics: Relic[] = []
@@ -89,7 +90,9 @@ export class Build {
     return 98 + this.item('magnet') * 50
   }
   get rate() {
-    return (1 + 0.15 * this.item('drink')) * (this.frenzy > 0 && this.style === 'bark' ? 3 : 1)
+    return (
+      this.squadRate * (1 + 0.15 * this.item('drink')) * (this.frenzy > 0 && this.style === 'bark' ? 3 : 1)
+    )
   }
   get form() {
     return this.forms[this.style]

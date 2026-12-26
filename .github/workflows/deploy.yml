@@ -28,9 +28,10 @@ jobs:
       - name: Type-check and build game
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
+          npm test
           npm run build
           mkdir site
-          for file in index.html style.css game.js; do
+          for file in index.html style.css game.js server.cjs; do
             [[ -s "$file" && -f "$file" && ! -L "$file" ]]
             cp "$file" site/
           done
@@ -64,7 +65,7 @@ jobs:
           else
             echo "Skipping superseded commit $GITHUB_SHA."
           fi
-      - name: Publish static files over SSH
+      - name: Publish browser and game server over SSH
         if: steps.head.outputs.current == 'true'
         env:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
@@ -77,7 +78,7 @@ jobs:
           printf '%s\n' "$DEPLOY_SSH_KEY" > "$temp/key"
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$temp/known_hosts"
           unset DEPLOY_SSH_KEY DEPLOY_KNOWN_HOSTS
-          tar -C site -cf "$temp/site.tar" index.html game.js style.css
+          tar -C site -cf "$temp/site.tar" index.html game.js style.css server.cjs
           digest=$(sha256sum "$temp/site.tar" | cut -d ' ' -f1)
           ssh -T -i "$temp/key" -o IdentitiesOnly=yes -o BatchMode=yes \
             -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$temp/known_hosts" \
@@ -93,3 +94,4 @@ jobs:
               "http://43.139.120.42/$path?v=${GITHUB_SHA:0:12}" -o "$RUNNER_TEMP/online"
             cmp "site/$file" "$RUNNER_TEMP/online"
           done
+          curl -fsS --max-time 15 --retry 3 "http://43.139.120.42/healthz" | grep -Fq "${GITHUB_SHA:0:12}"

@@ -29,7 +29,9 @@
 </header>
 <main id="arena">
   <canvas id="paint" aria-hidden="true"></canvas>
-  <div id="mission"><div id="goal"></div><div id="event"></div></div>
+  <div id="mission"><div id="goal"></div><div id="event"></div><div id="team" hidden></div></div>
+  <button id="chat" hidden>喊话</button><div id="quick" hidden></div>
+  <div id="connection" role="status" hidden></div>
   <div id="boss" hidden><label id="bossname"></label><progress id="bossbar" max="1"></progress></div>
   <button id="minimap" aria-label="校园地图" title="校园地图 · M"><canvas id="radar" width="146" height="102"></canvas><small>地图 M</small></button>
   <button id="inventory" aria-label="本局装备"></button>
@@ -49,7 +51,10 @@
   <div class="subtitle">选择角色</div>
   <div class="roster" id="roster"></div>
   <div class="setup"><button id="details">角色档案</button><button id="setup"></button></div>
-  <button class="primary" id="start" disabled><svg><use href="#play"/></svg><span>开始游戏</span></button>
+  <div class="modes">
+   <button class="primary" id="start" disabled><svg><use href="#play"/></svg><span>单人开始</span></button>
+   <button id="create" disabled>创建房间</button><button id="join" disabled>加入房间</button>
+  </div>
   <p class="key-guide"><kbd>←</kbd><kbd>→</kbd> 选择　<kbd>Enter</kbd> 开始　<kbd>M</kbd> 地图</p>
  </div>
 </section>

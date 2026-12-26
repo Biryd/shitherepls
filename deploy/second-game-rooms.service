@@ -1,0 +1,24 @@
+[Unit]
+Description=Campus game WebSocket gateway and room workers
+After=network.target
+[Service]
+ExecStart=/opt/second-game-node/bin/node /usr/local/lib/second-game-rooms/gateway.cjs
+Restart=always
+RestartSec=2
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+PrivateDevices=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+IPAddressDeny=any
+IPAddressAllow=localhost
+MemoryMax=1500M
+TasksMax=160
+[Install]
+WantedBy=multi-user.target

@@ -25,14 +25,19 @@ export const set = (id: string, txt: string) => {
   const e = el(id)
   if (e.textContent !== txt) e.textContent = txt
 }
-function node<K extends keyof HTMLElementTagNameMap>(parent: HTMLElement, tag: K, txt = '', cls = '') {
+export function node<K extends keyof HTMLElementTagNameMap>(
+  parent: HTMLElement,
+  tag: K,
+  txt = '',
+  cls = '',
+) {
   const e = document.createElement(tag)
   if (txt) e.textContent = txt
   if (cls) e.className = cls
   parent.append(e)
   return e
 }
-function button(parent: HTMLElement, txt: string, action: () => void, cls = '', disabled = false) {
+export function button(parent: HTMLElement, txt: string, action: () => void, cls = '', disabled = false) {
   const e = node(parent, 'button', txt, cls)
   e.disabled = disabled
   e.onclick = action
@@ -50,7 +55,7 @@ function row(name: string, desc = '', value = '') {
   if (value) node(r, 'span', value)
   return r
 }
-const action = (name: string, click: () => void, primary = false, disabled = false) =>
+export const action = (name: string, click: () => void, primary = false, disabled = false) =>
   button(foot, name, click, primary ? 'primary' : '', disabled)
 export const close = () => panel.close()
 function tiles(values: string[]) {
@@ -180,7 +185,7 @@ export class Menus {
     set('setup', campuses[this.campus].name + ' · ' + (this.hard ? '重点班' : '普通班') + ' ▾')
     el('start').querySelector('span')!.textContent = this.locked
       ? '解锁角色 · ' + this.hero.price + ' 金'
-      : '开始游戏'
+      : '单人开始'
   }
   launch() {
     if (this.locked) this.growth()
