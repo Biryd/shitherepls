@@ -38,6 +38,7 @@ export type Enemy = Point & {
   second: boolean
 }
 export type Shot = Point & {
+  ally?: boolean
   type: string
   dir: number
   speed: number
@@ -50,6 +51,7 @@ export type Shot = Point & {
   stun: number
 }
 export type Wave = Point & {
+  ally?: boolean
   radius: number
   age: number
   power: number
@@ -58,6 +60,7 @@ export type Wave = Point & {
   hit: Set<number>
 }
 export type Area = Point & {
+  ally?: boolean
   type:
     'venom' | 'blast' | 'rush' | 'fire' | 'lock' | 'serve' | 'volley' | 'chalk' | 'lunch' | 'pipe' | 'scan'
   r: number
@@ -70,6 +73,10 @@ export type Area = Point & {
   cd: number
 }
 export type FX = Point & {
+  ally?: boolean
+  damage?: 'hurt' | 'crit' | 'normal'
+  target?: number
+  danger?: boolean
   type: 'text' | 'line' | 'ring' | 'score' | 'sparks' | 'smash'
   age: number
   life: number
@@ -154,7 +161,7 @@ export class Game {
   readonly waves: Wave[] = []
   readonly enemies: Enemy[] = []
   readonly drops: Drop[] = []
-  readonly books: Point[] = []
+  readonly books: (Point & { ally?: boolean })[] = []
   private encounters = new Encounters(this)
   special = 0
   meter = 0
@@ -242,9 +249,18 @@ export class Game {
     this.phrase = message
     this.quotes.add(message)
   }
-  fx(type: FX['type'], p: Point, color: string, size = 20, label = '', life = 0.36, to?: Point) {
+  fx(
+    type: FX['type'],
+    p: Point,
+    color: string,
+    size = 20,
+    label = '',
+    life = 0.36,
+    to?: Point,
+    meta?: Pick<FX, 'damage' | 'target' | 'danger'>,
+  ) {
     if (this.effects.length > 140) this.effects.shift()
-    this.effects.push({ ...pos(p), type, color, size, label, age: 0, life, to: to && pos(to) })
+    this.effects.push({ ...pos(p), type, color, size, label, age: 0, life, to: to && pos(to), ...meta })
   }
   ring(p: Point, r: number, color = '#ffd34d') {
     this.fx('ring', p, color, r)
@@ -491,7 +507,7 @@ export class Game {
     this.invincible = 0.75
     this.flash = 0.2
     this.sound.push('hit')
-    this.fx('text', this.player, '#ff7375', 22, '−' + dmg, 0.55)
+    this.fx('text', this.player, '#ff5059', 24, '−' + dmg, 0.55, undefined, { damage: 'hurt' })
     if (b.count('近战') >= 6) {
       this.ring(this.player, 165)
       this.splash(this.player, 165, b.power * 4, 0.35)
@@ -542,7 +558,10 @@ export class Game {
         this.leech %= 1
       }
     }
-    if (this.effects.length < 42 || e.boss)
+    const damage = crit || bonus ? 'crit' : 'normal'
+    const recent = this.effects.find((f) => f.target === e.id && f.damage === damage && f.age < 0.18)
+    if (recent) recent.label = String(Number(recent.label) + value)
+    else if (this.effects.length < 42 || e.boss || damage === 'crit')
       this.fx(
         'text',
         { x: e.x, y: e.y - e.r },
@@ -550,6 +569,8 @@ export class Game {
         bonus ? 31 : crit ? 24 : 16,
         String(value),
         0.39,
+        undefined,
+        { damage, target: e.id },
       )
     if (e.hp <= 0) {
       this.personalKills++
@@ -1230,6 +1251,7 @@ export class Game {
             '',
             0.22,
             at(a, a.dir, a.length ?? 1200),
+            { danger: true },
           )
           let caught = false
           for (const g of this.party) {
@@ -1253,7 +1275,7 @@ export class Game {
         owner.dir = a.dir
       }
       if (a.type === 'fire' || a.type === 'blast') {
-        this.ring(a, a.r, '#ff4f67')
+        this.fx('ring', a, '#ff4f67', a.r, '', 0.36, undefined, { danger: true })
         for (const g of this.party) if (g.alive && dist(a, g.player) < a.r + 10) g.hitPlayer(a.power)
         if (a.type === 'blast' && owner) owner.hp = 0
       }

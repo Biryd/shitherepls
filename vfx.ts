@@ -139,17 +139,17 @@ export function projectile(c: Ctx, s: Shot, ready: boolean, z: number) {
   }
   c.restore()
 }
-export function smash(c: Ctx, f: FX, u: number) {
+export function smash(c: Ctx, f: FX, u: number, count = 10) {
   const d = Math.sqrt(u),
     r = f.size
   c.save()
   c.translate(f.x, f.y)
-  c.globalAlpha = 1 - u
+  c.globalAlpha *= 1 - u
   if (u < 0.25) dot(c, 0, 0, r * (0.35 - u), '#fffaeb')
   arc(c, Math.max(1, r * d), 1 + 4 * (1 - u), f.color)
-  for (let j = 0; j < 10; j++) {
+  for (let j = 0; j < count; j++) {
     const k = j % 2 ? 0.67 : 1
-    c.rotate(TAU / 10)
+    c.rotate(TAU / count)
     const x = k * r * (0.28 + 1.23 * d)
     c.fillStyle = j % 3 ? f.color : '#fff'
     c.beginPath()
@@ -172,4 +172,67 @@ export function counterRing(c: Ctx, p: Point, t: number, r: number) {
     arc(c, r - 7, 5, '#dbffaf', a, a + 0.41)
   }
   c.restore()
+}
+// Group only simultaneous blasts. The unoccluded circular arcs form the exact outer boundary.
+export function blastWarnings(c: Ctx, areas: Area[]) {
+  const groups = new Map<number, Area[]>()
+  for (const a of areas)
+    if (a.type === 'fire' || a.type === 'blast') {
+      const key = Math.round(a.life * 1000)
+      const list = groups.get(key)
+      if (list) list.push(a)
+      else groups.set(key, [a])
+    }
+  for (const group of groups.values()) {
+    const t = Math.min(1, Math.max(0, 1 - group[0].life / group[0].full))
+    c.beginPath()
+    for (const a of group) {
+      c.moveTo(a.x + a.r, a.y)
+      c.arc(a.x, a.y, a.r, 0, TAU)
+    }
+    c.fillStyle = t > 0.79 ? '#ff183f46' : '#ff2c4930'
+    c.fill()
+    c.beginPath()
+    for (const [i, a] of group.entries()) {
+      const hidden: [number, number][] = []
+      for (const [j, b] of group.entries()) {
+        if (i === j) continue
+        const dx = b.x - a.x,
+          dy = b.y - a.y,
+          d = Math.hypot(dx, dy)
+        if (d >= a.r + b.r || d + b.r < a.r) continue
+        if (d + a.r <= b.r) {
+          if (d > 0 || b.r > a.r || j < i) {
+            hidden.push([0, TAU])
+            break
+          }
+          continue
+        }
+        const half = Math.acos(Math.max(-1, Math.min(1, (d * d + a.r * a.r - b.r * b.r) / (2 * d * a.r))))
+        const start = (Math.atan2(dy, dx) - half + TAU) % TAU,
+          end = start + half * 2
+        hidden.push([start, end])
+        if (end > TAU) hidden.push([0, end - TAU])
+      }
+      let from = 0
+      function segment(to: number) {
+        if (to <= from) return
+        c.moveTo(a.x + a.r * Math.cos(from), a.y + a.r * Math.sin(from))
+        c.arc(a.x, a.y, a.r, from, to)
+      }
+      for (const [start, end] of hidden.sort((a, b) => a[0] - b[0])) {
+        segment(start)
+        from = Math.max(end, from)
+      }
+      segment(TAU)
+    }
+    c.strokeStyle = '#ff2446'
+    c.lineWidth = 4 + t * 2
+    c.stroke()
+    c.setLineDash([2 + 30 * t, 30 * (1 - t)])
+    c.strokeStyle = '#fff0bf'
+    c.lineWidth = 2
+    c.stroke()
+    c.setLineDash([])
+  }
 }

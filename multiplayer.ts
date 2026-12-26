@@ -333,6 +333,7 @@ export class Multiplayer {
     if (this.ended || !this.frame || this.frame.wait) return
     this.menus.open('联机进行中', '房号 ' + this.ticket!.code + ' · 战斗继续')
     node(body, 'p', '队友靠近倒地角色 3 秒即可救起。离开后本局无法再加入。')
+    action('画面设置', () => this.menus.graphics(() => this.pause(), true))
     action('退出房间', () => this.leave())
     action('继续战斗', close, true)
   }

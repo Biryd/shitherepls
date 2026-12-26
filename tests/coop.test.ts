@@ -55,6 +55,25 @@ test('跨队员反击同一颗球仅生效一次，接力同步到队友且不�
   players[1].emit('dash', { run: room.run })
   assert.deepEqual([friend.assists, friend.counters, host.relay, friend.relay], [1, 0, 0, 0])
 })
+test('联机逐人区分技能来源，不隐藏敌弹，不传队友伤害数字', () => {
+  const { players, hall, room, begin } = party()
+  begin()
+  const g = room.games[0]
+  g['shot']('orb', g.player, 0, 10, 120)
+  g['shot']('enemy', { x: 300, y: 0 }, 0, 20, 100, 1, 3, 0, true)
+  g.fx('text', g.player, '#fff', 16, '15', 0.5, undefined, { damage: 'normal' })
+  hall.tick(start + 34)
+  for (const [i, p] of players.entries()) {
+    const msg = p.messages.at(-1)!
+    assert.ok(msg.type === 'state')
+    assert.equal(!!msg.shots.find((s) => s.type === 'orb')?.ally, i === 1)
+    assert.ok(msg.shots.some((s) => s.enemy && !s.ally))
+    assert.equal(
+      msg.effects.some((f) => f.damage),
+      i === 0,
+    )
+  }
+})
 test('六位房号，拒绝冒名、第五人、未准备或非房主开局，房主离开后移交', () => {
   const { room, players, client, code } = party(4)
   assert.match(code, /^[0-9]{6}$/)

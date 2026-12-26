@@ -187,13 +187,22 @@ export function snapshot(
       ? g.drops.map((d) => [round(d.x), round(d.y), d.xp, d.coins, visualId(d)])
       : undefined,
     waves: team.flatMap((m) =>
-      m.waves.map((w) => ({ ...xy(w), age: ms(w.age), gold: w.gold, radius: round(w.radius) })),
+      m.waves.map((w) => ({
+        ...xy(w),
+        ally: m !== g || undefined,
+        age: ms(w.age),
+        gold: w.gold,
+        radius: round(w.radius),
+      })),
     ),
-    books: team.flatMap((m, owner) => m.books.map((p, i) => ({ ...xy(p), id: owner * 64 + i }))),
+    books: team.flatMap((m, owner) =>
+      m.books.map((p, i) => ({ ...xy(p), ally: m !== g || undefined, id: owner * 64 + i })),
+    ),
     shots: team.flatMap((m) =>
       m.shots.map((s) => ({
         ...xy(s),
         id: visualId(s),
+        ally: (!s.enemy && m !== g) || undefined,
         type: s.type,
         dir: ms(s.dir),
         enemy: s.enemy,
@@ -204,6 +213,7 @@ export function snapshot(
       m.areas.map((a) => ({
         ...xy(a),
         type: a.type,
+        ally: ((a.type === 'lock' || a.type === 'venom') && m !== g) || undefined,
         life: ms(a.life),
         full: a.full,
         length: a.length,
@@ -212,7 +222,16 @@ export function snapshot(
       })),
     ),
     effects: team
-      .flatMap((m) => m.effects)
+      .flatMap((m) =>
+        m.effects
+          .filter((f) => !f.damage || m === g)
+          .map((f) => ({ ...f, ally: (m !== g && !f.danger) || undefined })),
+      )
+      .sort(
+        (a, b) =>
+          Number(!a.ally) - Number(!b.ally) ||
+          Number(!!a.danger || a.damage === 'hurt') - Number(!!b.danger || b.damage === 'hurt'),
+      )
       .slice(-50)
       .map((f) => ({ ...f, ...xy(f), age: ms(f.age), to: f.to && xy(f.to) })),
   }

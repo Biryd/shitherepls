@@ -42,23 +42,44 @@ const slime = pixel(
   { k: '#280f2e', r: '#ff5058', d: '#d22649', h: '#ff9090', w: '#fff7e1', b: '#8d1f46' },
 )
 
-const gem = pixel(
-  [
-    '.....k.....',
-    '....kwk....',
-    '...kwwck...',
-    '..kwcgcck..',
-    '.kwcgggbbk.',
-    'kwccggggbbk',
-    'kgggggggbbk',
-    '.kbggggbbk.',
-    '..kbbgdbk..',
-    '...kbdkk...',
-    '....kbk....',
-    '.....k.....',
-  ],
-  { k: '#0e283e', w: '#e2fffb', c: '#83fff2', g: '#24ecaf', b: '#05a289', d: '#196f76' },
-)
+const gemPixels = [
+  '.....k.....',
+  '....kwk....',
+  '...kwwck...',
+  '..kwcgcck..',
+  '.kwcgggbbk.',
+  'kwccggggbbk',
+  'kgggggggbbk',
+  '.kbggggbbk.',
+  '..kbbgdbk..',
+  '...kbdkk...',
+  '....kbk....',
+  '.....k.....',
+]
+const gem = pixel(gemPixels, {
+  k: '#0e283e',
+  w: '#e2fffb',
+  c: '#83fff2',
+  g: '#24ecaf',
+  b: '#05a289',
+  d: '#196f76',
+})
+const blueGem = pixel(gemPixels, {
+  k: '#141c45',
+  w: '#ffffff',
+  c: '#b6faff',
+  g: '#47b8ff',
+  b: '#2866ff',
+  d: '#22359c',
+})
+const violetGem = pixel(gemPixels, {
+  k: '#211044',
+  w: '#ffffff',
+  c: '#fddcff',
+  g: '#d580ff',
+  b: '#8942fa',
+  d: '#6826ac',
+})
 
 const cash = pixel(
   [
@@ -266,7 +287,16 @@ function finalBoss(map: number) {
   }
   return sprite
 }
-const sheet: Record<string, HTMLCanvasElement | HTMLImageElement> = { slime, gem, cash, orb, hood, ace }
+const sheet: Record<string, HTMLCanvasElement | HTMLImageElement> = {
+  slime,
+  gem,
+  blueGem,
+  violetGem,
+  cash,
+  orb,
+  hood,
+  ace,
+}
 export const portraits: Record<string, string> = {}
 function canvas(width: number, height = width) {
   const c = document.createElement('canvas')
@@ -371,13 +401,14 @@ export function waveTexture(gold: boolean) {
     for (let i = 0; i < 224; i++)
       for (let j = 0; j < 224; j++) {
         const r = Math.hypot(i - 112, j - 112)
-        if (r > 111) continue
+        if (r > 111 || r < 87) continue
         const angle = Math.atan2(j - 112, i - 112)
         // Cache an equalizer band inside the shock front. Drawing it adds no per-frame paths.
         const beat = (1 + Math.cos(angle * 16)) * 0.5
         const bar = Math.abs(Math.sin(angle * 64)) < 0.61 && r > 94 - 18 * beat ** 3 && r < 98
-        const ring = r > 108 || (bar && r > 93) || (r > 68 && r < 70 && beat > 0.78)
-        const edge = r > 104 || bar || (r > 72 && r < 75 && beat > 0.54)
+        const ring = r > 108 || (bar && r > 93)
+        const edge = r > 105 || bar
+        if (!edge && r < 101) continue
         ctx.fillStyle = ring
           ? gold
             ? '#fff5ac'
@@ -386,13 +417,9 @@ export function waveTexture(gold: boolean) {
             ? gold
               ? '#ffad26'
               : '#39c3ff'
-            : r > 91
-              ? gold
-                ? '#ff922d65'
-                : '#217df868'
-              : gold
-                ? '#ffd53222'
-                : '#46cfff18'
+            : gold
+              ? '#ff922d65'
+              : '#217df868'
         ctx.fillRect(i, j, 1, 1)
       }
     const texture = Texture.from(c)

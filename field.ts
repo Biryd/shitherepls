@@ -132,6 +132,13 @@ export function terrain(i: number) {
   shade.addColorStop(1, '#030b2088')
   c.fillStyle = shade
   c.fillRect(-200, -200, w + 400, h + 400)
+  // Mute scenery once when baking the map, leaving actors and warnings at full saturation.
+  c.globalCompositeOperation = 'saturation'
+  c.fillStyle = 'rgba(120,120,120,.32)'
+  c.fillRect(-200, -200, w + 400, h + 400)
+  c.globalCompositeOperation = 'source-over'
+  c.fillStyle = 'rgba(40,53,78,.12)'
+  c.fillRect(-200, -200, w + 400, h + 400)
   const t = Texture.from(canvas)
   t.source.scaleMode = 'nearest'
   cache.set(i, t)

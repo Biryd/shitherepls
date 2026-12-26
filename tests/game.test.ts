@@ -2,11 +2,52 @@ import test from 'node:test'
 import './coop.test'
 import assert from 'node:assert/strict'
 import { Game, stepPosition } from '../game'
+import { displayDrops, visibleDamage, graphics, presets } from '../graphics'
 import { Build, pool, price, worth } from '../abilities'
 import { fresh, readProfile, save, buy } from '../progress'
 import { campuses, heroes, keys, weapons, duration, stats } from '../content'
 
 const idle = { x: 0, y: 0 }
+test('默认均衡。合并只改变图标，同一位置的金币、经验分开计算', () => {
+  assert.deepEqual(graphics, presets.均衡)
+  const rewards = [
+    { x: 0, y: 0, xp: 4, coins: 0 },
+    { x: 34, y: 0, xp: 1, coins: 0 },
+    { x: 10, y: 0, xp: 0, coins: 20 },
+    { x: 155, y: 0, xp: 3, coins: 0 },
+  ]
+  const view = displayDrops(rewards, true)
+  assert.deepEqual(
+    view.map((v) => [v.xp, v.coins]),
+    [
+      [5, 0],
+      [0, 20],
+      [3, 0],
+    ],
+  )
+  assert.equal(displayDrops(rewards, false), rewards)
+  assert.equal(rewards[0].xp, 4)
+})
+test('伤害数字合并、筛选、限制十二条并优先显示自己受伤', () => {
+  const g = game()
+  const e = g.spawn(8, { x: 250, y: 0 })
+  for (let i = 0; i < 10; i++) g['damage'](e, 50)
+  const numbers = g.effects.filter((f) => f.damage)
+  assert.ok(numbers.length <= 2)
+  assert.equal(
+    numbers.reduce((n, f) => n + Number(f.label), 0),
+    e.max - e.hp,
+  )
+  const hurt = { ...numbers[0], damage: 'hurt' as const }
+  const group = [
+    hurt,
+    ...Array.from({ length: 15 }, () => ({ ...numbers[0], damage: 'normal' as const })),
+    { ...numbers[0], damage: 'crit' as const },
+  ]
+  assert.equal(visibleDamage(group, 2).size, 12)
+  assert.equal(visibleDamage(group, 1).size, 2)
+  assert.deepEqual([...visibleDamage(group, 0)], [hurt])
+})
 function game(id = 'scholar', map = 0) {
   const g = new Game(fresh(), id, map)
   g.enemies.length = 0

@@ -6,6 +6,24 @@ import { textures, heroHeight } from './sprites'
 // and the extra transparent margin leaves space for a raised arm or a projectile.
 type Pose = { texture: Texture; height: number; ax: number; ay: number }
 const frames = new Map<string, Pose>()
+const edges = new WeakMap<Texture, Texture>()
+export function outline(texture: Texture) {
+  const cached = edges.get(texture)
+  if (cached) return cached
+  const image = texture.source.resource as HTMLCanvasElement | HTMLImageElement
+  const canvas = document.createElement('canvas')
+  canvas.width = image.width
+  canvas.height = image.height
+  const c = canvas.getContext('2d')!
+  c.drawImage(image, 0, 0)
+  c.globalCompositeOperation = 'source-in'
+  c.fillStyle = '#ffffff'
+  c.fillRect(0, 0, image.width, image.height)
+  const mask = Texture.from(canvas)
+  mask.source.scaleMode = 'nearest'
+  edges.set(texture, mask)
+  return mask
+}
 export function pose(h: Hero, step: number, action: number): Pose {
   const name = h.id + '-' + step + '-' + action
   const cached = frames.get(name)

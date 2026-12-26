@@ -2,9 +2,10 @@ import { ColorMatrixFilter, Container, Sprite, Texture } from 'pixi.js'
 import { clamp, TAU, dist, heroById, type Point } from './content'
 import { colors } from './protocol'
 import type { Game } from './game'
-import { warning, projectile, smash, counterRing } from './vfx'
+import { warning, projectile, smash, counterRing, blastWarnings } from './vfx'
 import { incoming, counterRadius } from './encounters'
-import { pose } from './poses'
+import { pose, outline } from './poses'
+import { graphics, displayDrops, visibleDamage } from './graphics'
 import { icon } from './icons'
 import { terrain } from './field'
 import { heroHeight, textures, waveTexture } from './sprites'
@@ -167,7 +168,11 @@ export class Scene {
       p = g.player,
       b = g.build,
       cam = { x: 0, y: 0 }
-    const recoil = this.reduced.matches ? 0 : Math.max(g.impact, g.flash) * Math.min(z, 1) * 25
+    const recoil = this.reduced.matches
+      ? 0
+      : Math.max(g.impact, g.flash) * Math.min(z, 1) * [0, 10, 25][graphics.shake]
+    const alpha = (a: { ally?: boolean }) => (a.ally ? graphics.ally : graphics.own) / 100
+    this.floor.tint = Math.round(graphics.brightness * 2.55) * 0x10101
     const ox = Math.round(w / 2 + Math.sin(g.elapsed * 142) * recoil),
       oy = Math.round(h / 2 + Math.cos(g.elapsed * 193) * recoil * 0.68)
     this.world.visible = true
@@ -181,27 +186,32 @@ export class Scene {
     c.clearRect(0, 0, w, h)
     c.setTransform(z, 0, 0, z, ox, oy)
     const t = g.elapsed
-    for (const d of g.drops)
+    for (const d of displayDrops(g.drops, graphics.stack))
       if (seen(d)) {
         const y = d.y + Math.sin(t * 4 + d.x) * 2
         const cash = !!d.coins
-        const size = 24 * (d.coins >= 3 || d.xp >= 4 ? 1.22 : 1) * Math.min(1.3, Math.max(1, 0.82 / z))
-        this.put(cash ? 'cash' : 'gem', d.x, y, size)
-        if (this.floor.visible && Math.sin(t * 4 + d.x * 3 + d.y) > 0.957) {
+        const value = d.coins || d.xp
+        const tier = value >= 20 ? 2 : value >= 5 ? 1 : 0
+        const size = [17, 22, 27][tier] * Math.min(1.4, Math.max(1, 0.82 / z))
+        const opacity = dist(p, d) < 175 ? 1 : 0.7 + tier * 0.1
+        if (cash && tier === 2)
+          for (const sign of [-1, 1]) this.put('cash', d.x + sign * 8, y + 4, size * 0.78, opacity)
+        this.put(cash ? 'cash' : ['gem', 'blueGem', 'violetGem'][tier], d.x, y, size, opacity)
+        if (tier > 0 && graphics.particles && Math.sin(t * 4 + d.x * 3 + d.y) > 0.957) {
           c.fillStyle = cash ? '#ffef88' : '#bffaff'
           c.fillRect(d.x + size * 0.36 - 1, y - size * 0.57, 2, 8)
           c.fillRect(d.x + size * 0.36 - 4, y - size * 0.57 + 3, 8, 2)
         }
       }
     for (const wv of g.waves) {
-      if (wv.age < 0) continue
+      if (wv.age < 0 || wv.age > 0.44 || !alpha(wv)) continue
       const size = wv.radius * (1 - (1 - Math.min(1, wv.age / 0.48)) ** 2)
       this.put(
         waveTexture(wv.gold),
         wv.x,
         wv.y,
         2 * size,
-        clamp((0.59 - wv.age) / 0.24, 0, 1) * (g.waves.length > 4 ? 0.64 : 1),
+        alpha(wv) * clamp((0.44 - wv.age) / 0.24, 0, 1) * (g.waves.length > 4 ? 0.72 : 1),
       )
     }
     for (const e of g.enemies) {
@@ -303,22 +313,46 @@ export class Scene {
         sprite.scale.x *= turn
         return sprite
       }
+      const mine = point === p
+      const trail = (mine ? graphics.own : graphics.ally) / 100
       if (returning) {
-        stamp(34, 0.17, 0x12d8c9)
-        stamp(17, 0.37, 0x79ffef)
+        stamp(34, 0.17 * trail, 0x12d8c9)
+        stamp(17, 0.37 * trail, 0x79ffef)
       } else if (dash) {
-        stamp(62, 0.19, 0x32b9ff)
-        stamp(30, 0.38, 0x7effdf)
-      } else if (walk && stride > 0.6) {
+        stamp(62, 0.19 * trail, 0x32b9ff)
+        stamp(30, 0.38 * trail, 0x7effdf)
+      } else if (mine && graphics.particles && walk && stride > 0.6) {
         c.fillStyle = '#ffefcc77'
         c.fillRect(point.x - facing * (12 + stride * 13), point.y + 23 - stride * 3, 6, 4)
         c.fillRect(point.x - facing * (15 + stride * 18), point.y + 18 - stride * 4, 3, 3)
+      }
+      if (mine && !motion.down) {
+        const thickness = Math.max(1.8, 1.5 / z)
+        for (const [dx, dy] of [
+          [-1, 0],
+          [1, 0],
+          [0, -1],
+          [0, 1],
+        ]) {
+          const edge = stamp(0, 1, 0xffffff)
+          edge.texture = outline(frame.texture)
+          edge.x += dx * thickness
+          edge.y += dy * thickness
+        }
+        c.beginPath()
+        c.ellipse(point.x, point.y + 27, 27, 8, 0, 0, TAU)
+        c.strokeStyle = '#082638'
+        c.lineWidth = 6
+        c.stroke()
+        c.strokeStyle = '#75ffda'
+        c.lineWidth = 3
+        c.stroke()
       }
       return stamp(
         0,
         !online || motion.down
           ? 0.55
-          : !returning && motion.invincible > 0 && Math.floor(t * 10) % 2
+          : !mine && !returning && motion.invincible > 0 && Math.floor(t * 10) % 2
             ? 0.65
             : 1,
         motion.down ? 0xff8080 : tint,
@@ -343,7 +377,7 @@ export class Scene {
       this.icedSprite = iced
     }
     if (iced && g.down >= 0) {
-      for (let j = 0; j < 5; j++) {
+      for (let j = 0; j < graphics.particles * 2; j++) {
         const x = p.x + Math.sin(j * 3.1 + t * 1.8) * 30,
           y = p.y + 31 - ((t * 33 + 19 * j) % 78)
         c.fillStyle = '#b5f4ff'
@@ -355,7 +389,7 @@ export class Scene {
       circle(c, p, 39, g.invincible > 0.95 ? '#54ffac' : '#ffe064', 2, '#ffffaa15')
     for (const row of g.areas) {
       if (!seen(row, 330)) continue
-      const progress = 1 - row.life / row.full
+      c.globalAlpha = row.type === 'venom' || row.type === 'lock' ? alpha(row) : 1
       if (
         row.type === 'serve' ||
         row.type === 'volley' ||
@@ -381,7 +415,7 @@ export class Scene {
         beam(c, row, to, '#ff9192', 3)
       } else if (row.type === 'venom') {
         circle(c, row, row.r, '#98d453aa', 2, '#adff573b')
-        for (let j = 0; j < 6; j++) {
+        for (let j = 0; j < graphics.particles * 3; j++) {
           c.fillStyle = '#c2e15a'
           c.fillRect(
             row.x + Math.sin(j * 4.7) * row.r * 0.68,
@@ -391,19 +425,16 @@ export class Scene {
           )
         }
       } else if (row.type === 'lock') {
-        beam(c, p, row, '#ffc6ed66', 3)
+        if (!row.ally) beam(c, p, row, '#ffc6ed66', 3)
         circle(c, row, row.r, '#fd9ed1')
-      } else {
-        circle(c, row, row.r, '#ffb1a9', 2, '#f72b501c')
-        circle(c, row, row.r * progress, '#ff405c', 4, '#ff31351e')
-        textAt(c, '!', row.x, row.y + (dist(row, p) < 40 ? -52 : 6), 23, '#fff')
       }
     }
     for (const s of g.shots) {
       if (!seen(s)) continue
-      if (s.enemy) continue
+      if (s.enemy || !alpha(s)) continue
+      c.globalAlpha = alpha(s)
       if (s.type === 'counter') projectile(c, s, false, z)
-      else if (s.type === 'orb') this.put('orb', s.x, s.y, 9, 1, 0xffffff, s.dir)
+      else if (s.type === 'orb') this.put('orb', s.x, s.y, 9, alpha(s), 0xffffff, s.dir)
       else if (s.type === 'homing') circle(c, s, 7, '#fff6a1', 2, '#2cf7ff')
       else if (s.type === 'ball') ball(c, s.x, s.y, 9)
       else if (this.projectiles[s.type]) {
@@ -416,6 +447,7 @@ export class Scene {
       }
     }
     for (const q of g.books) {
+      c.globalAlpha = alpha(q)
       c.fillStyle = '#14112f'
       c.fillRect(q.x - 11, q.y - 15, 22, 30)
       c.fillStyle = '#ff6652'
@@ -424,11 +456,15 @@ export class Scene {
       c.fillStyle = '#fff'
       c.fillRect(q.x - 8, q.y + 9, 16, 3)
     }
+    const numbers = visibleDamage(g.effects, graphics.numbers)
     for (const f of g.effects) {
       if (!seen(f, 300)) continue
+      if (f.damage && !numbers.has(f)) continue
+      if (f.ally && f.type === 'text') continue
       const age = f.age / f.life
-      c.globalAlpha = Math.min(1, (1 - age) * 2)
-      if (f.type === 'smash') smash(c, f, age)
+      c.globalAlpha = Math.min(1, (1 - age) * 2) * (f.type === 'text' || f.danger ? 1 : alpha(f))
+      if (!c.globalAlpha) continue
+      if (f.type === 'smash') smash(c, f, age, [2, 6, 10][graphics.particles])
       if (f.type === 'text') {
         const scale = f.size >= 22 ? 1 + Math.max(0, 0.31 - age) : 1
         textAt(c, f.label, f.x, f.y - 15 - age * 32, Math.round(f.size * scale), f.color)
@@ -445,7 +481,7 @@ export class Scene {
         c.fillRect(f.x + 38, f.y - 14, 33, 3)
       }
       if (f.type === 'sparks') {
-        for (let i = 0; i < 6; i++) {
+        for (let i = 0; i < graphics.particles * 3; i++) {
           c.fillStyle = i % 2 ? f.color : '#ffec9d'
           c.fillRect(
             f.x + Math.sin((i * TAU) / 6) * age * f.size,
@@ -457,6 +493,29 @@ export class Scene {
       }
     }
     c.globalAlpha = 1
+    blastWarnings(c, g.areas)
+    let danger = Infinity
+    if (g.alive)
+      for (const a of g.areas)
+        if ((a.type === 'fire' || a.type === 'blast') && dist(p, a) < a.r + 10)
+          danger = Math.min(danger, a.life)
+    if (isFinite(danger))
+      textAt(
+        c,
+        '! ' + (Math.ceil(danger * 10) / 10).toFixed(1) + 's',
+        p.x,
+        p.y + 54,
+        Math.max(18, 13 / z),
+        '#ffeda7',
+        '#780d28',
+      )
+    if (g.self && g.alive) {
+      const top = p.y - heroHeight(g.hero) + 14
+      c.fillStyle = '#0a1833'
+      c.fillRect(p.x - 10, top - 11, 20, 9)
+      c.fillStyle = '#83ffdc'
+      for (let i = 0; i < 4; i++) c.fillRect(p.x - 8 + i * 2, top - 10 + i * 3, 16 - 4 * i, 3)
+    }
     for (let i = this.used; i < this.pool.length; i++) this.pool[i].visible = false
     for (const peer of g.peers) {
       if (peer.down < 0) continue
@@ -466,21 +525,23 @@ export class Scene {
       const x = point.x,
         y = point.y - heroHeight(heroById(peer.hero)) + 21
       const name = peer.name.length > 6 ? peer.name.slice(0, 5) + '…' : peer.name
-      textAt(
-        c,
-        peer.down ? '救援 ' + Math.ceil(peer.down) + 's' : name + (mine ? ' · 你' : ''),
-        x,
-        y - 7,
-        14,
-        tint,
-      )
-      c.fillStyle = '#0c192b'
-      c.fillRect(x - 25, y - 4, 50, 7)
-      c.fillStyle = peer.down ? '#69ffce' : tint
-      c.fillRect(x - 24, y - 3, 48 * (peer.down ? peer.rescue / 3 : peer.hp / peer.max), 5)
+      if (peer.down || (!mine && Math.hypot(x - p.x, y - 7 - p.y) > 62))
+        textAt(
+          c,
+          peer.down ? '救援 ' + Math.ceil(peer.down) + 's' : name + (mine ? ' · 你' : ''),
+          x,
+          y - 7,
+          peer.down ? 16 : 12,
+          tint,
+        )
+      if (peer.down || (!mine && peer.hp < peer.max * 0.5)) {
+        c.fillStyle = '#0c192b'
+        c.fillRect(x - 25, y - 4, 50, 7)
+        c.fillStyle = peer.down ? '#69ffce' : tint
+        c.fillRect(x - 24, y - 3, 48 * (peer.down ? peer.rescue / 3 : peer.hp / peer.max), 5)
+      }
       if (peer.down) circle(c, point, 84, tint, 2, '#ff707021')
-      if (peer.message || (!mine && peer.phrase))
-        textAt(c, peer.message || peer.phrase, x, y - 26, 16, '#ffe990')
+      if (peer.message) textAt(c, peer.message || peer.phrase, x, y - 26, 16, '#ffe990')
     }
     // Draw hostile rounds last. Text, explosions and friendly projectiles must never cover them.
     const ready = g.alive && b.dashCD <= 0
@@ -510,7 +571,11 @@ export class Scene {
     const talk = el('talk'),
       bark = el('woof')
     talk.hidden =
-      g.speech <= 0 || !!threat || g.relay > 0 || g.shots.some((s) => s.enemy && dist(p, s) < 186)
+      g.speech <= 0 ||
+      isFinite(danger) ||
+      !!threat ||
+      g.relay > 0 ||
+      g.shots.some((s) => s.enemy && dist(p, s) < 186)
     if (g.speech > 0) {
       if (talk.textContent !== g.phrase) talk.textContent = g.phrase
       const a = talk.offsetWidth,
@@ -521,7 +586,12 @@ export class Scene {
       talk.classList.toggle('below', top < 4)
       talk.style.setProperty('--tail', clamp(x - l - 7, 6, a - 25) + 'px')
     }
-    bark.hidden = !g.bark || !!threat || g.relay > 0 || g.shots.some((s) => s.enemy && dist(p, s) < 105)
+    bark.hidden =
+      !g.bark ||
+      isFinite(danger) ||
+      !!threat ||
+      g.relay > 0 ||
+      g.shots.some((s) => s.enemy && dist(p, s) < 155)
     if (g.bark) {
       bark.style.left = clamp(x + g.facing * Math.max(39, 52 * z), 25, w - 25) + 'px'
       bark.style.top = y - (46 - g.bark * 40) * z + 'px'

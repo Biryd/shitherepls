@@ -1,3 +1,4 @@
+import { graphics, presets, saveGraphics } from './graphics'
 import { counterNote, events, mapRules, modifiers, modNames } from './encounters'
 import {
   heroes,
@@ -91,6 +92,7 @@ export class Menus {
     el('details').onclick = () => this.details()
     el('setup').onclick = () => this.setup()
     el('help').onclick = () => this.help()
+    el('graphics').onclick = () => this.graphics()
     el('start').onclick = () => this.launch()
     this.roster()
   }
@@ -250,6 +252,71 @@ export class Menus {
     }
     action('返回', close, true)
   }
+  graphics(back: () => void = close, online = false) {
+    this.open('画面设置', online ? '联机战斗继续 · 仅影响本机' : '自动保存到本机', back)
+    const nav = node(content, 'div', '', 'picturePresets')
+    const controls = node(content, 'div', '', 'pictureControls')
+    const refresh: (() => void)[] = []
+    function update() {
+      for (const render of refresh) render()
+      saveGraphics()
+    }
+    for (const [name, preset] of Object.entries(presets)) {
+      const btn = button(nav, name, () => {
+        Object.assign(graphics, preset)
+        update()
+      })
+      refresh.push(() =>
+        btn.setAttribute(
+          'aria-pressed',
+          String(Object.entries(preset).every(([k, v]) => graphics[k as keyof typeof graphics] === v)),
+        ),
+      )
+    }
+    for (const [key, title, min] of [
+      ['own', '自己的技能', 0],
+      ['ally', '队友的技能', 0],
+      ['brightness', '背景亮度', 40],
+    ] as const) {
+      const label = node(controls, 'label')
+      node(label, 'span', title)
+      const slider = node(label, 'input')
+      slider.type = 'range'
+      slider.min = String(min)
+      slider.max = '100'
+      slider.step = '1'
+      slider.id = 'picture-' + key
+      const value = node(label, 'output')
+      slider.oninput = () => {
+        graphics[key] = slider.valueAsNumber
+        update()
+      }
+      refresh.push(() => {
+        slider.value = String(graphics[key])
+        value.value = graphics[key] + '%'
+      })
+    }
+    for (const [key, title, options] of [
+      ['particles', '粒子数量', ['少', '中', '多']],
+      ['numbers', '伤害数字', ['关', '仅暴击', '全部']],
+      ['shake', '屏幕震动', ['关', '轻微', '强']],
+      ['stack', '掉落合并', ['关', '开']],
+    ] as const) {
+      const line = node(controls, 'div')
+      node(line, 'span', title)
+      options.forEach((label, i) => {
+        const btn = button(line, label, () => {
+          if (key === 'stack') graphics.stack = !!i
+          else graphics[key] = i
+          update()
+        })
+        refresh.push(() => btn.setAttribute('aria-pressed', String(Number(graphics[key]) === i)))
+      })
+    }
+    for (const render of refresh) render()
+    node(content, 'small', '敌弹、危险预警和自身受伤数字始终显示。', 'pictureNote')
+    action('返回', back, true)
+  }
   help() {
     this.open('活到下课', '20 波生存战', close, true)
     row('反击', '白芯红弹和篮球接近时会亮起绿圈。此时按空格或点闪避可反击。队友有 3 秒能用闪避键接力。')
@@ -337,6 +404,7 @@ export class Menus {
     row('当前目标', waveLabel(g.wave, g.campus), g.wave === 20 ? '击败首领' : clock(Math.ceil(g.remaining)))
     action('继续游戏', close, true)
     action('本局装备', () => this.bag(g, () => this.pause(g)))
+    action('画面设置', () => this.graphics(() => this.pause(g)))
     action('结算并退出', () => {
       this.open('提前结束？', '保留校徽和成就', () => this.pause(g))
       action('继续游戏', close, true)
