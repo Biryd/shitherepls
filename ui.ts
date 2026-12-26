@@ -1,3 +1,4 @@
+import { counterNote, events, mapRules, modifiers, modNames } from './encounters'
 import {
   heroes,
   campuses,
@@ -251,15 +252,17 @@ export class Menus {
   }
   help() {
     this.open('活到下课', '20 波生存战', close, true)
+    row('反击', '白芯红弹和篮球接近时会亮起绿圈。此时按空格或点闪避可反击。队友有 3 秒能用闪避键接力。')
+    row('球场', '反击命中首领才能破盾。抓住 3.4 秒的输出窗口，离开脚下的点名红圈。')
     row('战斗', 'WASD、方向键或拖动屏幕摇杆移动，空格闪避。武器自动攻击。穿过怪群时利用闪避的短暂无敌。')
     row(
       '生存',
-      '前四波每波 20 秒，随后逐渐延长。第 5 波有精英，第 15 波有双精英。后半场会点名轰炸，红圈蓄满前移开。普通波倒计时结束就清场。',
+      '前四波每波 20 秒，随后逐渐延长。第 5 波有精英，第 15 波有双精英。从第 5 波起会点名轰炸，红圈蓄满前移开。普通波倒计时结束就清场。',
     )
     row('首领', '第 10 波需坚持 45 秒并击败体育老师，第 20 波击败地图首领即通关。')
     row(
       '资源',
-      '晶石提供经验，金色晶石还带金币。清场会自动回收地上的资源。经验用于加点，金币用于购买和强化，余额可以跨波保留。',
+      '青色晶石提供经验，金色硬币提供金币。清场会自动回收地上的资源。经验用于加点，金币用于购买和强化，余额可以跨波保留。',
     )
     row(
       '武器',
@@ -285,7 +288,11 @@ export class Menus {
       row(this.hero.name + ' · ' + this.hero.weapon, this.hero.talent, '主武器')
       for (const id of pool(this.hero)) {
         const [name, owner, tag, , note] = weapons[id]
-        row(name + ' · ' + tag, note, owner === 'all' ? '通用' : '专属')
+        row(
+          name + ' · ' + tag,
+          [note, counterNote(id)].filter(Boolean).join('　'),
+          owner === 'all' ? '通用' : '专属',
+        )
       }
       para('在首页换人，查看对应的专属武器库。')
     }
@@ -310,6 +317,12 @@ export class Menus {
       b.path >= 0 ? b.core.paths[b.path][0] : '主武器',
     )
     row('天赋', g.hero.talent)
+    row(g.map.name, mapRules[g.campus])
+    const mods = modifiers(b.gear)
+    row(
+      '反击 ' + g.counters + ' 次 · 接力 ' + g.assists + ' 次',
+      modNames.filter((_, i) => mods[i]).join(' ＋ ') || '绿圈亮时按闪避，可打回敌方弹幕。',
+    )
     for (const item of b.gear)
       row(weapons[item.id][0] + ' ' + roman[item.tier], weapons[item.id][4], weapons[item.id][2])
     for (const k of keys(tags))
@@ -422,8 +435,10 @@ export class Menus {
     this.open('第 ' + g.wave + ' 波完成', caption || g.map.name + ' · 单人整备', () => {}, true)
     panel.classList.add('market')
     const wallet = node(content, 'div', '', 'wallet')
-    node(wallet, 'span', g.xp + ' XP', 'xp')
-    node(wallet, 'span', g.money + ' 金币', 'gold')
+    const xpBalance = node(wallet, 'span', g.xp + ' 经验', 'xp')
+    const cashBalance = node(wallet, 'span', g.money + ' 金币', 'gold')
+    node(xpBalance, 'small', '本波 +' + g.waveXp)
+    node(cashBalance, 'small', '本波 +' + g.waveMoney)
     const nav = node(content, 'div', '', 'tabs shopTabs')
     ;['武器商店', '属性加点'].forEach((n, i) =>
       button(
@@ -504,6 +519,7 @@ export class Menus {
         'kind',
       )
       node(tile, 'small', note)
+      if (counterNote(item.id)) node(tile, 'small', counterNote(item.id), 'counterMod')
       const controls = node(tile, 'div', '', 'pair')
       const full = b.gear.length >= 5,
         merge = b.match(item) >= 0
@@ -556,6 +572,9 @@ export class Menus {
         node(btn, 'small', weapons[slot.id][0] + ' ' + roman[slot.tier])
       } else btn.textContent = '＋'
     }
+    const active = modifiers(b.gear)
+    if (active.some(Boolean))
+      node(right, 'small', '反击 · ' + modNames.filter((_, i) => active[i]).join(' ＋ '), 'bond')
     const chosen = b.gear[this.slot]
     if (chosen) {
       const tools = node(right, 'div', '', 'tools')
@@ -620,6 +639,29 @@ export class Menus {
     return true
   }
 }
+const gains = { xp: { value: 0, added: 0, time: 0 }, cash: { value: 0, added: 0, time: 0 } }
+let lastGame: Game | undefined,
+  lastWave = 0
+function wallet(g: Game, id: 'xp' | 'cash', amount: number) {
+  const state = gains[id],
+    out = el(id + 'Gain')
+  if (lastGame !== g || lastWave !== g.wave || g.shop || amount < state.value) {
+    state.added = 0
+    out.textContent = ''
+  } else if (amount > state.value) {
+    state.added += amount - state.value
+    out.textContent = '+' + state.added
+    state.time = g.elapsed
+    out.parentElement!.animate([{ backgroundColor: id === 'xp' ? '#16776e' : '#965f17' }, {}], {
+      duration: 290,
+    })
+  } else if (state.added && g.elapsed - state.time > 0.85) {
+    state.added = 0
+    out.textContent = ''
+  }
+  state.value = amount
+  set(id, String(amount))
+}
 export function display(g: Game) {
   const b = g.build
   set('time', g.wave === 20 ? '决战' : clock(Math.ceil(g.remaining)))
@@ -629,36 +671,52 @@ export function display(g: Game) {
   bar.style.transform = 'scaleX(' + Math.min(1, value) + ')'
   set('level', g.wave + ' / 20')
   set('hp', b.hp + '/' + b.max)
-  set('cash', String(g.money))
+  wallet(g, 'cash', g.money)
+  wallet(g, 'xp', g.xp)
+  lastGame = g
+  lastWave = g.wave
   set('kills', String(g.kills))
-  set('xp', g.xp + ' XP')
-  set('goal', g.map.name + ' · ' + waveLabel(g.wave, g.campus))
-  set(
-    'event',
-    b.frenzy > 0
-      ? '凡尔赛 ' + Math.ceil(b.frenzy) + 's'
-      : g.wave === 10 && g.remaining === 0
-        ? '击败体育老师！'
-        : '',
-  )
+
+  set('goal', g.map.name + ' · ' + (events[g.special] || waveLabel(g.wave, g.campus)))
+  const ready = g.alive && b.dashCD <= 0 && g.counterTarget
+  const meter =
+    g.campus === 2 ? '饥饿 ' + g.meter + '/2' : g.campus === 3 ? '噪音 ' + Math.floor(g.meter) + '%' : ''
+  const prompt =
+    g.relay > 0
+      ? '接力 ' + g.relay.toFixed(1) + 's'
+      : b.frenzy > 0
+        ? '凡尔赛 ' + Math.ceil(b.frenzy) + 's'
+        : g.wave === 10 && g.remaining === 0
+          ? '击败体育老师！'
+          : ''
+  set('event', [meter, prompt].filter(Boolean).join(' · '))
   const boss = g.boss
   el('boss').hidden = !boss
   if (boss) {
     set(
       'bossname',
       (boss.kind === 10 ? g.map.boss : enemyNames[boss.kind]) +
-        (boss.second ? ' · 狂暴' : '') +
-        ' ' +
-        Math.ceil(boss.hp),
+        (g.guarded
+          ? ' · 反击破盾'
+          : g.campus === 0
+            ? ' · 破盾 ' + g.exposed.toFixed(1) + 's'
+            : boss.second
+              ? ' · 狂暴'
+              : ''),
     )
+    set('bosshp', String(Math.ceil(boss.hp)))
     ;(el('bossbar') as HTMLProgressElement).value = boss.hp / boss.max
   }
-  el('notice').hidden = !g.notice
+  el('notice').hidden = !g.notice || !!ready
   set('notice', g.banner)
-  el('hint').hidden = g.elapsed > 5
+  el('hint').hidden = g.elapsed > 5 || !!ready || g.relay > 0
   set('inventory', b.title + ' Lv.' + b.main + '  ▸  ' + b.gear.length + '/5')
   const btn = el('dash')
-  set('dashLabel', b.dashCD > 0 ? b.dashCD.toFixed(1) + 's' : '闪避')
-  btn.classList.toggle('cool', b.dashCD > 0)
+  btn.classList.toggle('lit', !!ready || g.relay > 0)
+  set(
+    'dashLabel',
+    ready ? '反击！' : g.relay > 0 ? '接力！' : b.dashCD > 0 ? b.dashCD.toFixed(1) + 's' : '闪避',
+  )
+  btn.classList.toggle('cool', b.dashCD > 0 && g.relay <= 0)
   btn.style.setProperty('--cool', Math.round((b.dashCD / b.dashTime) * 100) + '%')
 }

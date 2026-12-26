@@ -24,7 +24,10 @@
   <div class="level"><span id="level"></span></div>
   <time id="time">00:00</time>
   <div class="score"><b>⚔</b><span id="kills"></span></div>
-  <div id="xp"></div><div class="money"><i class="coin"></i><span id="cash"></span></div>
+  <div id="rewards">
+  <div class="loot xp"><i class="crystal"></i><span id="xp"></span><b>经验</b><output id="xpGain"></output></div>
+  <div class="loot gold"><i class="coin"></i><span id="cash"></span><b>金币</b><output id="cashGain"></output></div>
+  </div>
   <button id="pause" aria-label="暂停" title="暂停 · P">Ⅱ</button>
 </header>
 <main id="arena">
@@ -34,9 +37,9 @@
   <div id="mission"><div id="goal"></div><div id="event"></div><div id="team" hidden></div><small id="perf" hidden></small></div>
   <button id="chat" hidden>喊话</button><div id="quick" hidden></div>
   <div id="connection" role="status" hidden></div>
-  <div id="boss" hidden><label id="bossname"></label><progress id="bossbar" max="1"></progress></div>
+  <div id="boss" hidden><label id="bossname" for="bossbar"></label> <span id="bosshp"></span><progress id="bossbar" max="1"></progress></div>
   <button id="inventory" aria-label="本局装备"></button>
-  <div id="hint"><span>WASD 移动　 I 装备　 空格闪避</span></div>
+  <div id="hint"><span>WASD 移动　 空格闪避　 绿圈亮时反击</span></div>
   <div id="talk" hidden></div><div id="woof" hidden>汪！</div>
   <div id="notice" hidden></div>
   <div id="actions"><button id="dash"><kbd>空格</kbd><span id="dashLabel">闪避</span></button></div>

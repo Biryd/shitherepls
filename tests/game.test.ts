@@ -215,7 +215,95 @@ test('旧存档保留解锁、校徽和外观，局外属性不进入战斗', (t
   g.retire()
   assert.equal(g.profile.runs, 1)
 })
-test('从零开始模拟 20 波，使用真实收益加点和买装备，19 次整备后胜利', (t) => {
+test('经验和金币分开掉落，合并、回收和消费不改变单波收益', () => {
+  const g = game()
+  const e = g.spawn(0, { x: 300, y: 0 })
+  for (let i = 0; i < 10; i++) g['drop'](e, 4, 3)
+  assert.deepEqual(
+    g.drops.map((d) => [d.xp, d.coins]),
+    [
+      [40, 0],
+      [0, 30],
+    ],
+  )
+  g.waveTime = 19.99
+  g.tick(idle, 1 / 30)
+  assert.deepEqual([g.xp, g.money], [45, 47])
+  assert.ok(g.trade('stat', 0))
+  assert.ok(g.trade('main'))
+  assert.deepEqual([g.waveXp, g.waveMoney], [45, 47])
+  g.advance()
+  assert.deepEqual([g.waveXp, g.waveMoney], [0, 0])
+})
+test('接近中的球可反击，散射与复击叠加，破盾、点名后护盾恢复', () => {
+  const g = game()
+  g.build.gear = [
+    { id: 'horn', tier: 0 },
+    { id: 'mic', tier: 0 },
+  ]
+  const boss = g.spawn(8, { x: 360, y: 0 })
+  boss.speed = 0
+  boss.cd = 99
+  g['shot']('redball', { x: 90, y: 0 }, 0, 22, 300, 1, 4, 0, true)
+  assert.equal(g.counterTarget, undefined)
+  g.shots[0].dir = Math.PI
+  assert.ok(g.counterTarget)
+  g.dash(idle)
+  g.dash(idle)
+  assert.equal(g.counters, 1)
+  assert.equal(g.shots.filter((s) => s.type === 'counter').length, 3)
+  assert.ok(g.guarded)
+  for (let i = 0; i < 16; i++) g.tick(idle, 1 / 30)
+  assert.equal(g.shots.filter((s) => s.type === 'counter').length, 6)
+  assert.ok(!g.guarded && g.exposed > 3)
+  assert.ok(boss.hp < boss.max * 0.91)
+  assert.equal(g.areas.filter((a) => a.type === 'fire').length, 1)
+  for (let i = 0; i < 105; i++) g.tick(idle, 1 / 30)
+  assert.ok(g.guarded)
+  assert.ok(g.build.hp < g.build.max)
+})
+test('课桌拦截粉笔，隔板挡住水流，预警线在掩体前停止', () => {
+  const c = game('scholar', 1)
+  c.zone('chalk', { x: -500, y: 138 }, 11, 0.01, 20)
+  assert.equal(c.areas[0].length, 148)
+  for (let i = 0; i < 30; i++) c.tick(idle, 1 / 30)
+  assert.equal(c.shots.length, 0)
+  const g = game('scholar', 4)
+  g.invincible = 0
+  Object.assign(g.player, { x: -80, y: 165 })
+  g.zone('pipe', { x: -366, y: 165 }, 32, 0.01, 50)
+  assert.equal(g.areas[0].length, 179)
+  g.tick(idle, 1 / 30)
+  assert.equal(g.build.hp, g.build.max)
+  g.player.x = -260
+  g.zone('pipe', { x: -366, y: 165 }, 32, 0.01, 50)
+  g.tick(idle, 1 / 30)
+  assert.ok(g.build.hp < g.build.max)
+})
+test('加餐恢复生命，图书馆停步降噪，监控命中引来增援', () => {
+  const g = game('scholar', 2)
+  g.meter = 2
+  g.build.hp = 100
+  g.zone('lunch', idle, 69, 5, 0)
+  g.tick(idle, 1 / 30)
+  assert.deepEqual([g.build.hp, g.meter, g.money, g.xp], [124, 0, 4, 4])
+  const library = game('scholar', 3)
+  library.meter = 85
+  library.tick(idle, 1 / 30)
+  assert.ok(library.meter < 85)
+  library.meter = 99.9
+  library.tick({ x: 1, y: 0 }, 1 / 30)
+  assert.equal(library.meter, 0)
+  assert.ok(library.enemies.length >= 3)
+  const office = game('scholar', 5)
+  office.invincible = 0
+  office.wave = 5
+  office.zone('scan', idle, 57, 0.01, 60)
+  office.tick(idle, 1 / 30)
+  assert.ok(office.enemies.some((e) => e.elite))
+  assert.ok(office.build.hp < office.build.max)
+})
+test('从零开始模拟 20 波，走位反击并使用真实收益加点和买装备，19 次整备后胜利', (t) => {
   let seed = 1874
   t.mock.method(Math, 'random', () => {
     seed = (seed * 16807) % 2147483647
@@ -238,6 +326,7 @@ test('从零开始模拟 20 波，使用真实收益加点和买装备，19 次�
         assert.equal(g.enemies.filter((e) => e.elite).length, g.wave === 5 ? 1 : 2)
       if (g.wave === 10 || g.wave === 20) assert.ok(g.boss)
     } else {
+      if (g.counterTarget && g.build.dashCD <= 0) g.dash(idle)
       g.tick({ x: Math.cos(g.elapsed * 0.93), y: Math.sin(g.elapsed * 0.93) }, dt)
       g.sound.length = 0
     }
@@ -248,6 +337,7 @@ test('从零开始模拟 20 波，使用真实收益加点和买装备，19 次�
   )
   assert.equal(g.win, true)
   assert.equal(g.profile.wins, 1)
+  assert.ok(g.counters > 0)
   assert.equal(g.bosses, 2)
   assert.equal(g.cleared, 20)
   assert.equal(g.build.main, 10)

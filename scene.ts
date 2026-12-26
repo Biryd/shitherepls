@@ -2,6 +2,8 @@ import { ColorMatrixFilter, Container, Sprite, Texture } from 'pixi.js'
 import { clamp, TAU, dist, heroById, type Point } from './content'
 import { colors } from './protocol'
 import type { Game } from './game'
+import { warning, projectile, smash, counterRing } from './vfx'
+import { incoming, counterRadius } from './encounters'
 import { pose } from './poses'
 import { icon } from './icons'
 import { terrain } from './field'
@@ -71,6 +73,7 @@ export class Scene {
   private canvas = el('paint') as HTMLCanvasElement
   private ctx = this.canvas.getContext('2d')!
   private zoom = 1
+  private reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
   private playerCenter = { x: 0, y: 0 }
   private padX = 0
   private padY = 0
@@ -164,8 +167,9 @@ export class Scene {
       p = g.player,
       b = g.build,
       cam = { x: 0, y: 0 }
-    const ox = Math.round(w / 2),
-      oy = Math.round(h / 2)
+    const recoil = this.reduced.matches ? 0 : Math.max(g.impact, g.flash) * Math.min(z, 1) * 25
+    const ox = Math.round(w / 2 + Math.sin(g.elapsed * 142) * recoil),
+      oy = Math.round(h / 2 + Math.cos(g.elapsed * 193) * recoil * 0.68)
     this.world.visible = true
     this.world.scale.set(z)
     this.world.position.set(ox, oy)
@@ -179,17 +183,14 @@ export class Scene {
     const t = g.elapsed
     for (const d of g.drops)
       if (seen(d)) {
-        this.put(
-          'gem',
-          d.x,
-          d.y + Math.sin(4 * t + d.x) * 1.5,
-          d.xp > 1 ? 23 : 17,
-          1,
-          d.coins ? 0xffe562 : 0xffffff,
-        )
-        if (d.coins) {
-          c.fillStyle = '#ffce30'
-          c.fillRect(d.x + 5, d.y - 7, 5, 5)
+        const y = d.y + Math.sin(t * 4 + d.x) * 2
+        const cash = !!d.coins
+        const size = 24 * (d.coins >= 3 || d.xp >= 4 ? 1.22 : 1) * Math.min(1.3, Math.max(1, 0.82 / z))
+        this.put(cash ? 'cash' : 'gem', d.x, y, size)
+        if (this.floor.visible && Math.sin(t * 4 + d.x * 3 + d.y) > 0.957) {
+          c.fillStyle = cash ? '#ffef88' : '#bffaff'
+          c.fillRect(d.x + size * 0.36 - 1, y - size * 0.57, 2, 8)
+          c.fillRect(d.x + size * 0.36 - 4, y - size * 0.57 + 3, 8, 2)
         }
       }
     for (const wv of g.waves) {
@@ -206,16 +207,26 @@ export class Scene {
     for (const e of g.enemies) {
       if (e.hp <= 0 || !seen(e, 85)) continue
       const high = e.boss ? e.r * 2.6 : e.r * 2.8
-      const dy = Math.max(0, Math.sin(t * 7 + e.phase)) * 4
+      const flinch = e.hurt > 0 && !this.reduced.matches
+      const dy = Math.max(0, Math.sin(t * 7 + e.phase)) * 4 + (flinch ? 3 : 0)
       this.shadow(e, e.r * 2, e.r * 0.83)
       this.put(
         e.kind === 10 ? 'boss' + g.campus : 'm' + e.kind,
-        e.x,
+        e.x + (flinch ? Math.sign(e.x - p.x) * 3 : 0),
         e.y - dy - (e.boss ? 12 : 0),
         high,
         1,
         e.hurt > 0 ? 0xff8f86 : e.stun > 0 ? 0x71dcff : 0xffffff,
+        flinch ? 0.12 * Math.sign(e.x - p.x) : 0,
       )
+      if (e.boss && g.guarded) {
+        circle(c, e, 67, '#9defff', 3, '#5bfaff1a')
+        c.setLineDash([16, 9])
+        c.lineDashOffset = -t * 55
+        circle(c, e, 75, '#5cc9ff', 4)
+        c.setLineDash([])
+        c.lineDashOffset = 0
+      }
       if (e.elite || e.boss) {
         const y = e.y - e.r - 22 - (e.boss ? 23 : 0)
         c.fillStyle = '#131937'
@@ -253,26 +264,29 @@ export class Scene {
       const walk = motion.moving && !dash && !motion.down
       const step = walk ? Math.floor((motion.walk * 4) / Math.PI) % 8 : 0
       const stride = walk ? Math.abs(Math.sin(motion.walk)) : 0
-      const shot = (phase === 2 || phase === 3) && h.style !== 'bark'
+      const returning = phase === 5
+      const shot = returning || ((phase === 2 || phase === 3) && h.style !== 'bark')
       const heading = (shot ? motion.shotAngle : motion.aim) + (vertical ? Math.PI / 2 : 0)
       const facing =
         (shot || motion.moving) && Math.abs(Math.cos(heading)) > 0.06
           ? Math.sign(Math.cos(heading))
           : motion.facing
-      const jump = h.style === 'rebound' ? (phase === 2 ? 11 : phase === 3 ? 5 : 0) : 0
+      const jump = returning ? 12 : h.style === 'rebound' ? (phase === 2 ? 11 : phase === 3 ? 5 : 0) : 0
       const lift = jump + (walk ? stride * 3 : Math.sin(t * 3) * 1.35)
-      const frame = pose(h, step, phase)
+      const frame = pose(h, returning ? 2 : step, returning ? 2 : phase)
       const rot = motion.down
         ? 1.32
-        : dash
-          ? 0.34
-          : phase === 2
-            ? h.style === 'burst'
-              ? -0.12
-              : 0.13
-            : phase === 1
-              ? -0.07
-              : 0
+        : returning
+          ? 0.23
+          : dash
+            ? 0.34
+            : phase === 2
+              ? h.style === 'burst'
+                ? -0.12
+                : 0.13
+              : phase === 1
+                ? -0.07
+                : 0
       const turn = facing * (h.art === 'scholar' ? -1 : 1)
       if (motion.down >= 0) this.shadow(point, jump ? 32 : 44, 27)
       const stamp = (back: number, alpha: number, color: number) => {
@@ -289,7 +303,10 @@ export class Scene {
         sprite.scale.x *= turn
         return sprite
       }
-      if (dash) {
+      if (returning) {
+        stamp(34, 0.17, 0x12d8c9)
+        stamp(17, 0.37, 0x79ffef)
+      } else if (dash) {
         stamp(62, 0.19, 0x32b9ff)
         stamp(30, 0.38, 0x7effdf)
       } else if (walk && stride > 0.6) {
@@ -299,7 +316,11 @@ export class Scene {
       }
       return stamp(
         0,
-        !online || motion.down ? 0.55 : motion.invincible > 0 && Math.floor(t * 10) % 2 ? 0.65 : 1,
+        !online || motion.down
+          ? 0.55
+          : !returning && motion.invincible > 0 && Math.floor(t * 10) % 2
+            ? 0.65
+            : 1,
         motion.down ? 0xff8080 : tint,
       )
     }
@@ -335,7 +356,26 @@ export class Scene {
     for (const row of g.areas) {
       if (!seen(row, 330)) continue
       const progress = 1 - row.life / row.full
-      if (row.type === 'rush') {
+      if (
+        row.type === 'serve' ||
+        row.type === 'volley' ||
+        row.type === 'chalk' ||
+        row.type === 'pipe' ||
+        row.type === 'scan' ||
+        row.type === 'lunch'
+      ) {
+        c.save()
+        c.beginPath()
+        c.rect(
+          -(vertical ? map.y : map.x),
+          -(vertical ? map.x : map.y),
+          2 * (vertical ? map.y : map.x),
+          2 * (vertical ? map.x : map.y),
+        )
+        c.clip()
+        warning(c, row, t)
+        c.restore()
+      } else if (row.type === 'rush') {
         const to = { x: row.x + Math.cos(row.dir) * 280, y: row.y + Math.sin(row.dir) * 280 }
         beam(c, row, to, '#ff305544', row.r * 2)
         beam(c, row, to, '#ff9192', 3)
@@ -361,7 +401,8 @@ export class Scene {
     }
     for (const s of g.shots) {
       if (!seen(s)) continue
-      if (s.enemy) circle(c, s, 7, '#ffb764', 3, '#fb3458')
+      if (s.enemy) continue
+      if (s.type === 'counter') projectile(c, s, false, z)
       else if (s.type === 'orb') this.put('orb', s.x, s.y, 9, 1, 0xffffff, s.dir)
       else if (s.type === 'homing') circle(c, s, 7, '#fff6a1', 2, '#2cf7ff')
       else if (s.type === 'ball') ball(c, s.x, s.y, 9)
@@ -387,7 +428,11 @@ export class Scene {
       if (!seen(f, 300)) continue
       const age = f.age / f.life
       c.globalAlpha = Math.min(1, (1 - age) * 2)
-      if (f.type === 'text') textAt(c, f.label, f.x, f.y - 15 - age * 32, f.size, f.color)
+      if (f.type === 'smash') smash(c, f, age)
+      if (f.type === 'text') {
+        const scale = f.size >= 22 ? 1 + Math.max(0, 0.31 - age) : 1
+        textAt(c, f.label, f.x, f.y - 15 - age * 32, Math.round(f.size * scale), f.color)
+      }
       if (f.type === 'ring') circle(c, f, f.size * Math.sqrt(age), f.color, 5 * (1 - age) + 1)
       if (f.type === 'line' && f.to) beam(c, f, f.to, f.color, f.size)
       if (f.type === 'score') {
@@ -437,6 +482,23 @@ export class Scene {
       if (peer.message || (!mine && peer.phrase))
         textAt(c, peer.message || peer.phrase, x, y - 26, 16, '#ffe990')
     }
+    // Draw hostile rounds last. Text, explosions and friendly projectiles must never cover them.
+    const ready = g.alive && b.dashCD <= 0
+    const threat = ready ? game.counterTarget : undefined
+    if (threat) counterRing(c, p, t, counterRadius(threat))
+    if (g.alive && g.relay > 0 && !threat) circle(c, p, 54, '#ffe468', 3)
+    if (threat || g.relay > 0) {
+      const txt = threat ? '反击！' : '接力！'
+      textAt(
+        c,
+        txt,
+        p.x,
+        p.y + (p.y < -(vertical ? map.x : map.y) + 120 ? 67 : g.self ? -102 : -79),
+        Math.max(23, 16 / z),
+        threat ? '#60ffcd' : '#ffda52',
+      )
+    }
+    for (const s of g.shots) if (s.enemy) projectile(c, s, ready && incoming(p, s), z)
     c.setTransform(1, 0, 0, 1, 0, 0)
     if (g.flash > 0) {
       c.fillStyle = 'rgba(255,31,65,' + g.flash * 0.8 + ')'
@@ -447,7 +509,8 @@ export class Scene {
     this.playerCenter = { x, y }
     const talk = el('talk'),
       bark = el('woof')
-    talk.hidden = g.speech <= 0
+    talk.hidden =
+      g.speech <= 0 || !!threat || g.relay > 0 || g.shots.some((s) => s.enemy && dist(p, s) < 186)
     if (g.speech > 0) {
       if (talk.textContent !== g.phrase) talk.textContent = g.phrase
       const a = talk.offsetWidth,
@@ -458,7 +521,7 @@ export class Scene {
       talk.classList.toggle('below', top < 4)
       talk.style.setProperty('--tail', clamp(x - l - 7, 6, a - 25) + 'px')
     }
-    bark.hidden = !g.bark
+    bark.hidden = !g.bark || !!threat || g.relay > 0 || g.shots.some((s) => s.enemy && dist(p, s) < 105)
     if (g.bark) {
       bark.style.left = clamp(x + g.facing * Math.max(39, 52 * z), 25, w - 25) + 'px'
       bark.style.top = y - (46 - g.bark * 40) * z + 'px'

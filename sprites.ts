@@ -60,6 +60,24 @@ const gem = pixel(
   { k: '#0e283e', w: '#e2fffb', c: '#83fff2', g: '#24ecaf', b: '#05a289', d: '#196f76' },
 )
 
+const cash = pixel(
+  [
+    '....kkkkk....',
+    '..kklllllkk..',
+    '.klwwyyyyyyk.',
+    '.klwyooolyok.',
+    'klwyooyoyoook',
+    'klyyooyoyoook',
+    'klyyooyoyoook',
+    'klyyooyoyoook',
+    'kooyooyoyoook',
+    '.koylooolook.',
+    '.koyyyyyyook.',
+    '..kkoooookk..',
+    '....kkkkk....',
+  ],
+  { k: '#401834', l: '#ffffb8', o: '#dd650e', y: '#ffca1d', w: '#ffffff' },
+)
 const orb = pixel(['..oooyyyyyy..', '.ooyywwwwwwy.', 'ooyywwwwwwwwy', '.ooyywwwwwwy.', '..oooyyyyyy..'], {
   o: '#ed6e17',
   y: '#ffc234',
@@ -248,7 +266,7 @@ function finalBoss(map: number) {
   }
   return sprite
 }
-const sheet: Record<string, HTMLCanvasElement | HTMLImageElement> = { slime, gem, orb, hood, ace }
+const sheet: Record<string, HTMLCanvasElement | HTMLImageElement> = { slime, gem, cash, orb, hood, ace }
 export const portraits: Record<string, string> = {}
 function canvas(width: number, height = width) {
   const c = document.createElement('canvas')
@@ -355,8 +373,11 @@ export function waveTexture(gold: boolean) {
         const r = Math.hypot(i - 112, j - 112)
         if (r > 111) continue
         const angle = Math.atan2(j - 112, i - 112)
-        const ring = r > 108 || (r > 96 && r < 98 && Math.cos(angle * 12) > 0.05)
-        const edge = r > 104 || (r > 80 && r < 83 && Math.cos(angle * 10) > 0.55)
+        // Cache an equalizer band inside the shock front. Drawing it adds no per-frame paths.
+        const beat = (1 + Math.cos(angle * 16)) * 0.5
+        const bar = Math.abs(Math.sin(angle * 64)) < 0.61 && r > 94 - 18 * beat ** 3 && r < 98
+        const ring = r > 108 || (bar && r > 93) || (r > 68 && r < 70 && beat > 0.78)
+        const edge = r > 104 || bar || (r > 72 && r < 75 && beat > 0.54)
         ctx.fillStyle = ring
           ? gold
             ? '#fff5ac'
@@ -365,9 +386,13 @@ export function waveTexture(gold: boolean) {
             ? gold
               ? '#ffad26'
               : '#39c3ff'
-            : gold
-              ? '#ffd53222'
-              : '#46cfff18'
+            : r > 91
+              ? gold
+                ? '#ff922d65'
+                : '#217df868'
+              : gold
+                ? '#ffd53222'
+                : '#46cfff18'
         ctx.fillRect(i, j, 1, 1)
       }
     const texture = Texture.from(c)

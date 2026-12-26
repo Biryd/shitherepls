@@ -55,6 +55,9 @@ export function playSound(name: import('./game').Sound) {
     now = ctx.currentTime
   const [from, to, length] = {
     dash: [720, 90, 0.1],
+    counter: [175, 42, 0.29],
+    strike: [190, 44, 0.058],
+    pickup: [980, 1650, 0.073],
     cast: [210, 1110, 0.32],
     level: [540, 1250, 0.24],
     throw: [330, 108, 0.055],
@@ -63,12 +66,35 @@ export function playSound(name: import('./game').Sound) {
     alarm: [310, 120, 0.36],
     hit: [118, 35, 0.16],
   }[name]
+  if (name === 'counter') {
+    const spark = ctx.createOscillator(),
+      envelope = ctx.createGain()
+    spark.type = 'triangle'
+    spark.frequency.setValueAtTime(360, now)
+    spark.frequency.exponentialRampToValueAtTime(980, now + 0.102)
+    spark.connect(envelope).connect(ctx.destination)
+    envelope.gain.setValueAtTime(0.115, now)
+    envelope.gain.exponentialRampToValueAtTime(0.0001, now + 0.19)
+    spark.start()
+    spark.stop(now + 0.2)
+  }
   const source = ctx.createOscillator(),
     gain = ctx.createGain()
   source.type = name === 'bell' || name === 'coin' ? 'sine' : 'triangle'
   source.frequency.setValueAtTime(from, now)
   source.frequency.exponentialRampToValueAtTime(to, now + length)
-  gain.gain.setValueAtTime(name === 'throw' ? 0.035 : 0.12, now)
+  gain.gain.setValueAtTime(
+    name === 'counter'
+      ? 0.27
+      : name === 'strike'
+        ? 0.07
+        : name === 'pickup'
+          ? 0.042
+          : name === 'throw'
+            ? 0.035
+            : 0.12,
+    now,
+  )
   gain.gain.exponentialRampToValueAtTime(0.0001, now + length)
   source.connect(gain).connect(ctx.destination)
   source.start()

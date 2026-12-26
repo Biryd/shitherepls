@@ -94,7 +94,7 @@ export class Build {
     return (this.value(12) + (this.count('近战') >= 4 ? 5 : 0)) / 100
   }
   get dashTime() {
-    return 3
+    return 2.15
   }
   heal(n: number) {
     this.hp = Math.min(this.max, this.hp + n)

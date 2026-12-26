@@ -1,3 +1,4 @@
+import { Encounters, incoming, laneDistance, laneLength, modifiers } from './encounters'
 import { Build } from './abilities'
 import {
   angle,
@@ -57,17 +58,19 @@ export type Wave = Point & {
   hit: Set<number>
 }
 export type Area = Point & {
-  type: 'venom' | 'blast' | 'rush' | 'fire' | 'lock'
+  type:
+    'venom' | 'blast' | 'rush' | 'fire' | 'lock' | 'serve' | 'volley' | 'chalk' | 'lunch' | 'pipe' | 'scan'
   r: number
   life: number
   full: number
   dir: number
   owner?: Enemy
+  length?: number
   power: number
   cd: number
 }
 export type FX = Point & {
-  type: 'text' | 'line' | 'ring' | 'score' | 'sparks'
+  type: 'text' | 'line' | 'ring' | 'score' | 'sparks' | 'smash'
   age: number
   life: number
   color: string
@@ -77,7 +80,19 @@ export type FX = Point & {
 }
 export type Drop = Point & { xp: number; coins: number }
 export type Sound =
-  'bark' | 'gold' | 'level' | 'cast' | 'dash' | 'alarm' | 'bell' | 'coin' | 'throw' | 'hit'
+  | 'bark'
+  | 'gold'
+  | 'level'
+  | 'cast'
+  | 'dash'
+  | 'alarm'
+  | 'bell'
+  | 'coin'
+  | 'throw'
+  | 'hit'
+  | 'counter'
+  | 'pickup'
+  | 'strike'
 
 const at = (p: Point, dir: number, d: number) => ({
   x: p.x + Math.cos(dir) * d,
@@ -140,6 +155,21 @@ export class Game {
   readonly enemies: Enemy[] = []
   readonly drops: Drop[] = []
   readonly books: Point[] = []
+  private encounters = new Encounters(this)
+  special = 0
+  meter = 0
+  relay = 0
+  counters = 0
+  assists = 0
+  impact = 0
+  exposed = 0
+  startXp = 0
+  startMoney = 0
+  waveXp = 0
+  waveMoney = 0
+  private hitSound = 0
+  private pickupSound = 0
+  private echo?: { at: Point; dir: number; power: number; left: number }
   wave = 1
   waveTime = 0
   elapsed = 0
@@ -167,10 +197,12 @@ export class Game {
   private fired = 0
   private nextFire = 0
   private recoil = 0
+  private returnPose = 0
   shotAngle = 0
   get pose() {
     if (!this.alive) return 0
     if (this.dashing > 0) return 4
+    if (this.returnPose > 0) return 5
     if (this.recoil > 0.105) return 2
     if (this.nextFire < 0.115 && this.enemies.length) return 1
     return this.recoil > 0 ? 3 : 0
@@ -225,7 +257,13 @@ export class Game {
     return this.win ? 20 : this.shop ? this.wave : this.wave - 1
   }
   populate() {
+    this.encounters.reset()
     for (const [i, g] of this.party.entries()) {
+      g.special = this.special
+      g.startXp = g.xp
+      g.startMoney = g.money
+      g.waveXp = g.waveMoney = g.relay = g.meter = g.exposed = g.impact = 0
+      g.echo = undefined
       g.shop = false
       g.waveTime = 0
       g.nextSpawn = 0.55
@@ -237,15 +275,17 @@ export class Game {
       g.build.dashCD = 0
       g.build.frenzy = 0
       g.recoil = 0
+      g.returnPose = 0
       g.nextFire = 0.18
       g.cds = []
       g.regen = g.leech = 0
       g.drainBudget = 4
       g.invincible = 1.15
       g.moving = false
-      g.say('第 ' + g.wave + ' 波 · ' + waveLabel(g.wave, g.campus), 1.6)
+      if (g.wave === 1 && g.campus !== 0) g.say(g.map.desc, 2.6)
+      else g.say('第 ' + g.wave + ' 波 · ' + waveLabel(g.wave, g.campus), 1.6)
     }
-    if (this.wave === 5 || this.wave === 15) this.spawn(2, undefined, true)
+    if (this.wave === 5 || this.wave === 15) this.spawn(this.campus === 0 ? 1 : 2, undefined, true)
     if (this.wave === 15) this.spawn(3, undefined, true)
     if (this.wave === 10 || this.wave === 20) this.spawn(this.wave === 10 ? 8 : 10)
     for (let i = 0; i < 6 + this.partySize * 2; i++) this.spawn(0)
@@ -274,6 +314,9 @@ export class Game {
       g.build.frenzy = 0
       g.money += 16 + g.wave
       g.xp += 5 + Math.floor(g.wave / 2)
+      g.waveXp = g.xp - g.startXp
+      g.waveMoney = g.money - g.startMoney
+      g.relay = g.impact = 0
       g.sound.push('bell')
       if (g.wave === 20) {
         g.win = true
@@ -314,30 +357,31 @@ export class Game {
     this.finish(false)
   }
   private schedule(dt: number) {
+    this.encounters.tick(dt)
     this.nextSpawn -= dt
     const w = this.wave
     if (this.nextSpawn <= 0) {
-      const rate = (1.25 + w * 0.18) * (1 + (this.partySize - 1) * 0.45) * (this.hard ? 1.2 : 1)
+      const rate = (1.52 + w * 0.23) * (1 + (this.partySize - 1) * 0.48) * (this.hard ? 1.2 : 1)
       this.nextSpawn += 1 / rate
       if (this.enemies.length < 90 + 20 * this.partySize) {
         const pool = [0, 0, 0, 0, 1, 1, 2, 3, 4, 5, 7, 6]
         const kind =
           Math.random() < 0.24 && w > 2
             ? this.map.fav
-            : pick(pool.slice(0, Math.min(pool.length, 4 + Math.floor(w * 0.7))))
+            : pick(pool.slice(0, Math.min(pool.length, 5 + Math.floor(w * 0.88))))
         this.spawn(
           kind,
           undefined,
-          w >= 4 && Math.random() < (this.campus === 5 ? 0.04 : 0) + Math.max(0, w - 10) * 0.003,
+          w >= 4 && Math.random() < (this.campus === 5 ? 0.036 : 0) + 0.012 + Math.max(0, w - 6) * 0.0035,
         )
       }
     }
-    if (w > 10 && w < 20 && this.waveTime >= this.eventTime) {
-      this.eventTime += w < 16 ? 6 : 4.5
+    if (w > 4 && w < 20 && this.waveTime >= this.eventTime) {
+      this.eventTime += w < 10 ? 7.2 : w < 16 ? 5.3 : 4.3
       for (const g of this.party)
         if (g.alive) {
           const dir = Math.floor(this.eventTime / (w < 16 ? 6 : 4.5)) % 2 ? 0 : Math.PI / 2
-          this.zone('fire', g.player, 88, 1.25, 88)
+          this.zone('fire', g.player, w <= 10 ? 80 : 105, w <= 10 ? 1.42 : 1.15, w <= 10 ? 46 : 79)
           if (w >= 16)
             for (const side of [-1, 1]) this.zone('fire', at(g.player, dir, side * 156), 78, 1.45, 58)
         }
@@ -375,14 +419,14 @@ export class Game {
   spawn(kind: number, where?: Point, elite = false) {
     const boss = kind >= 8,
       t = (this.wave - 1) * 35
-    const base = [12, 10, 30, 14, 14, 21, 23, 25, 11000, 22000, 80000][kind]
+    const base = [13, 12, 39, 19, 16, 26, 29, 31, 13500, 27000, 104000][kind]
     const max = Math.round(
       base *
-        (boss ? 1 : (1 + t * 0.0035 + t * t * 0.000016) * (1 + Math.max(0, this.wave - 9) * 0.16)) *
+        (boss ? 1 : (1 + t * 0.004 + t * t * 0.000022) * (1 + Math.max(0, this.wave - 9) * 0.16)) *
         (elite ? 10 : 1) *
         (this.hard ? 1.55 : 1) *
         (1 + this.campus * 0.045) *
-        (1 + (this.partySize - 1) * (boss ? 0.8 : 0.16)),
+        (1 + (this.partySize - 1) * (boss ? 0.95 : 0.29)),
     )
     const r = boss ? 38 : elite ? 28 : kind === 2 ? 22 : 15
     let p = where ? pos(where) : this.spawnPoint()
@@ -396,11 +440,11 @@ export class Game {
       boss,
       elite,
       speed:
-        ([48, 108, 31, 53, 75, 55, 44, 49, 68, 62, 75][kind] +
-          (boss ? 0 : t * 0.087 + Math.random() * 12)) *
+        ([61, 118, 42, 65, 88, 64, 56, 64, 82, 77, 91][kind] +
+          (boss ? 0 : t * 0.106 + Math.random() * 12)) *
         (this.hard ? 1.18 : 1),
       phase: Math.random() * TAU,
-      cd: 1 + Math.random() * 1.8,
+      cd: 0.65 + Math.random() * 1.4,
       stun: 0,
       slow: 0,
       hurt: 0,
@@ -426,16 +470,12 @@ export class Game {
     }
     return { x: -x + 24, y: -y + 24 }
   }
-  private zone(
-    type: Area['type'],
-    p: Point,
-    r: number,
-    life: number,
-    power: number,
-    owner?: Enemy,
-    dir = 0,
-  ) {
-    this.areas.push({ ...pos(p), type, r, life, full: life, power, cd: 0, owner, dir })
+  zone(type: Area['type'], p: Point, r: number, life: number, power: number, owner?: Enemy, dir = 0) {
+    const length =
+      type === 'pipe' || (type === 'chalk' && !owner)
+        ? laneLength(p, dir, this.map.blocks, type === 'chalk' ? 4 : 0)
+        : undefined
+    this.areas.push({ ...pos(p), type, r, life, full: life, power, cd: 0, owner, dir, length })
   }
 
   private hitPlayer(power: number) {
@@ -465,20 +505,27 @@ export class Game {
       } else this.finish(false)
     }
   }
-  private damage(e: Enemy, power: number, stun = 0, knock = 0, secondary = false, wave = false) {
+  private damage(e: Enemy, power: number, stun = 0, knock = 0, secondary = false, wave = false, bonus = 0) {
     if (e.hp <= 0 || this.result) return
     const b = this.build,
       crit = Math.random() < b.crit + (wave && b.path === 1 ? 0.2 : 0)
     const shield =
       e.kind === 7 && Math.cos(e.dir - angle(e, this.player)) > 0.3 && !(b.style === 'burst' && b.main >= 6)
-    const value = Math.max(1, Math.round(power * (crit ? b.critical : 1) * (shield ? 0.45 : 1)))
+    if (e.boss && this.guarded) power *= 0.1
+    const value = bonus + Math.max(1, Math.round(power * (crit ? b.critical : 1) * (shield ? 0.45 : 1)))
     const actual = Math.min(value, e.hp)
     this.damageDone += actual
     e.hp -= value
-    e.hurt = 0.09
+    e.hurt = 0.085
+    if (this.hitSound <= 0) {
+      this.sound.push('strike')
+      this.hitSound = crit ? 0.14 : 0.21
+      if (crit || e.elite || e.boss) this.impact = Math.max(this.impact, 0.085)
+      this.fx('smash', e, crit ? '#ffdc4b' : '#a1ecff', crit ? 43 : 28, '', 0.18)
+    }
     if (!e.boss) {
       if (crit && wave && b.path === 1) stun += 0.4
-      e.stun = Math.max(e.stun, stun * (e.elite ? 0.4 : 1))
+      e.stun = Math.max(e.stun, stun * (e.elite ? 0.18 : 1))
       const force = (knock + (b.count('体育') >= 6 ? 200 : 0)) * (e.elite ? 0.2 : 1)
       if (force) {
         const d = angle(this.player, e)
@@ -499,27 +546,24 @@ export class Game {
       this.fx(
         'text',
         { x: e.x, y: e.y - e.r },
-        crit ? '#ffd444' : '#fff5db',
-        crit ? 22 : 16,
+        bonus ? '#82fff6' : crit ? '#ffd444' : '#fff5db',
+        bonus ? 31 : crit ? 24 : 16,
         String(value),
         0.39,
       )
     if (e.hp <= 0) {
       this.personalKills++
       for (const g of this.party) g.kills++
-      this.fx('sparks', e, '#ff737a', e.r * 1.5)
-      const chance = 1 / (1 + (this.partySize - 1) * 0.34 + Math.max(0, this.wave - 5) * 0.028)
+      this.fx('sparks', e, crit ? '#ffde4d' : '#ff7388', e.r * 2.1)
+      if (e.boss || e.elite) {
+        this.impact = 0.24
+        this.fx('smash', e, '#ffe061', 126, '', 0.47)
+        this.sound.push('counter')
+      }
+      const chance = 1 / (1 + (this.partySize - 1) * 0.42 + Math.max(0, this.wave - 3) * 0.051)
       if (e.boss || e.elite || Math.random() < chance) {
-        if (this.drops.length >= 220) {
-          const d = this.drops.shift()!
-          this.drops[0].xp += d.xp
-          this.drops[0].coins += d.coins
-        }
-        this.drops.push({
-          ...pos(e),
-          xp: e.boss ? 15 : e.elite ? 6 : 1,
-          coins: e.boss ? 40 : e.elite ? 3 : Math.random() < 0.29 + b.luck * 0.002 ? 1 : 0,
-        })
+        const coins = e.boss ? 40 : e.elite ? 3 : Math.random() < 0.29 + b.luck * 0.002 ? 1 : 0
+        this.drop(e, e.boss ? 15 : e.elite ? 5 : 1, coins)
       }
       if (e.kind === 5 && !e.elite && this.enemies.length < 125)
         for (const side of [-1, 1]) {
@@ -572,13 +616,110 @@ export class Game {
     stun = 0,
     enemy = false,
   ) {
-    if (this.shots.length > 330) return
+    if (this.shots.length > (enemy ? 390 : 330)) return
     if (!enemy) {
       if (this.build.count('投掷') >= 2) speed *= 1.2
       if (this.build.count('投掷') >= 4) hits++
       if (this.build.count('投掷') >= 6) hits += 2
     }
     this.shots.push({ ...pos(p), type, dir, speed, power, hits, life, enemy, age: 0, stun, hit: new Set() })
+  }
+
+  get counterTarget() {
+    // Incoming shots may belong to a different party member's simulation.
+    let closest: Shot | undefined
+    for (const g of this.party)
+      for (const s of g.shots) {
+        if (s.life <= 0 || !incoming(this.player, s)) continue
+        if (s.type === 'redball') return s
+        if (!closest || dist(this.player, s) < dist(this.player, closest)) closest = s
+      }
+    return closest
+  }
+  get guarded() {
+    return this.campus === 0 && this.center.exposed <= 0
+  }
+  private volley(p: Point, dir: number, power: number) {
+    const [split] = modifiers(this.build.gear)
+    this.shot('counter', p, dir, power, 830, 9, 1.7, 0.43)
+    if (split)
+      for (const side of [-1, 1])
+        this.shot('counter', p, dir + side * 0.31, power * 0.62, 800, 6, 1.5, 0.26)
+  }
+  private parry(s?: Shot) {
+    const buddy = !s
+    if (s) s.life = 0
+    this.relay = 0
+    this.recoil = 0.22
+    this.invincible = Math.max(this.invincible, 0.48)
+    this.build.dashCD = 0.65
+    this.dashing = 0
+    this.impact = 0.24
+    const target = this.boss ?? this.closest(this.player, undefined, 1500)
+    this.shotAngle = target ? angle(this.player, target) : s ? s.dir + Math.PI : this.aim
+    this.returnPose = 0.2
+    this.facing = Math.cos(this.shotAngle) < 0 ? -1 : 1
+    const power = this.build.power * (5 + this.build.main * 1.35) * (buddy ? 1.3 : 1)
+    this.volley(this.player, this.shotAngle, power)
+    if (modifiers(this.build.gear)[1])
+      this.echo = { at: pos(this.player), dir: this.shotAngle, power, left: 0.48 }
+    this.ring(this.player, 162, '#78ffdb')
+    this.fx('smash', this.player, '#86ffdd', 102, '', 0.32)
+    this.fx(
+      'text',
+      { x: this.player.x, y: this.player.y - 48 },
+      buddy ? '#ffda50' : '#7affcf',
+      27,
+      buddy ? '接力扣杀！' : '完美反击！',
+      0.7,
+    )
+    this.sound.push('counter')
+    this.splash(this.player, 115, power * 0.52, 0.45, 600)
+    if (buddy) this.assists++
+    else {
+      this.counters++
+      for (const g of this.party)
+        if (g !== this && g.alive) {
+          g.relay = 3
+          g.say('队友反击 · 闪避键接力', 1.2)
+        }
+    }
+  }
+  private counterHit(s: Shot, e: Enemy) {
+    const [, , blast, chain] = modifiers(this.build.gear)
+    let extra = 0
+    if (e.boss && this.guarded) {
+      this.center.exposed = 3.4
+      extra = Math.floor(e.max * 0.09)
+      for (const p of this.party)
+        if (p.alive) {
+          p.say('破盾！躲开点名红圈', 1.32)
+          this.center.zone('fire', p.player, 109, 1.34, 66, e)
+        }
+    }
+    this.damage(e, s.power, s.stun, 670, false, false, extra)
+    this.fx('smash', e, blast ? '#ff9942' : '#ffe766', blast ? 120 : 57, '', 0.36)
+    if (blast) this.splash(e, 119, s.power * 0.7, 0.18, 280)
+    if (chain) {
+      const next = this.closest(s, s.hit, 630)
+      if (next) s.dir = angle(s, next)
+    }
+  }
+  private drop(e: Enemy, xp: number, coins: number) {
+    const add = (p: Point, xp: number, coins: number) => {
+      // Stack nearby rewards of the same kind, keeping experience and gold separate.
+      const d = this.drops.find(
+        (d) => !!d.coins === !!coins && (this.drops.length >= 210 || dist(p, d) < 23),
+      )
+      if (d) {
+        d.xp += xp
+        d.coins += coins
+        return
+      }
+      this.drops.push({ ...p, xp, coins })
+    }
+    add(stepPosition(e, this.campus, Math.PI, coins ? 13 : 0, 7), xp, 0)
+    if (coins) add(stepPosition(e, this.campus, 0, 14, 7), 0, coins)
   }
 
   private mainAttack() {
@@ -618,7 +759,7 @@ export class Game {
       return 0.1
     }
     const dir = angle(p, target)
-    this.shotAngle = dir
+    if (this.returnPose <= 0) this.shotAngle = dir
     this.sound.push('throw')
     this.recoil = 0.2
     this.facing = target.x < p.x ? -1 : 1
@@ -777,6 +918,13 @@ export class Game {
       p = this.player
     this.books.length = 0
     if (this.alive) {
+      if (this.echo && (this.echo.left -= dt) <= 0) {
+        const e = this.echo,
+          aim = this.boss ?? this.closest(e.at, undefined, 1500)
+        this.volley(e.at, aim ? angle(e.at, aim) : e.dir, e.power)
+        this.fx('smash', e.at, '#7bdbff', 67)
+        this.echo = undefined
+      }
       const copy = b.count('科技') >= 6
       this.recoil = Math.max(0, this.recoil - dt)
       this.nextFire -= dt
@@ -841,6 +989,10 @@ export class Game {
           s.dir += clamp(Math.atan2(Math.sin(a), Math.cos(a)), -5 * dt, 5 * dt)
         }
       }
+      if (s.type === 'counter' && this.boss && s.age < 0.65 && !s.hit.has(this.boss.id)) {
+        const delta = angle(s, this.boss) - s.dir
+        s.dir += clamp(Math.atan2(Math.sin(delta), Math.cos(delta)), -dt * 2.4, dt * 2.4)
+      }
       const steps = Math.ceil((dt * s.speed) / 14)
       for (let j = 0; j < steps && s.life > 0; j++) {
         Object.assign(s, at(s, s.dir, (dt * s.speed) / steps))
@@ -863,8 +1015,17 @@ export class Game {
           s.hit.clear()
         }
         if (s.enemy) {
+          if (s.type === 'chalkShot' && this.map.blocks.some((b) => inside(s, b, 4))) {
+            this.fx('sparks', s, '#e4efff', 20)
+            s.life = 0
+            break
+          }
           for (const g of this.party)
-            if (g.alive && dist(s, g.player) < 21) {
+            if (g.alive && dist(s, g.player) < (s.type === 'redball' ? 30 : 22)) {
+              if (g.dashing > 0) {
+                g.parry(s)
+                break
+              }
               g.hitPlayer(s.power)
               s.life = 0
               break
@@ -874,6 +1035,11 @@ export class Game {
         for (const e of this.enemies) {
           if (e.hp <= 0 || s.hit.has(e.id) || dist(e, s) > e.r + 10) continue
           s.hit.add(e.id)
+          if (s.type === 'counter') {
+            this.counterHit(s, e)
+            if (--s.hits <= 0) s.life = 0
+            break
+          }
           const ball = s.type === 'ball'
           this.damage(e, s.power, s.stun, ball && b.main >= 4 ? 290 : 60)
           if (s.type === 'orb' && b.main >= 8) e.slow = 1
@@ -897,7 +1063,19 @@ export class Game {
   }
   dash(move: Move) {
     const b = this.build
-    if (this.shop || !this.alive || this.result || b.dashCD > 0) return
+    if (this.shop || !this.alive || this.result || this.win) return
+    if (b.dashCD <= 0) {
+      const target = this.counterTarget
+      if (target) {
+        this.parry(target)
+        return
+      }
+    }
+    if (this.relay > 0) {
+      this.parry()
+      return
+    }
+    if (b.dashCD > 0) return
     b.dashCD = b.dashTime
     this.dashing = 0.18
     this.dashDir = move.x || move.y ? Math.atan2(move.y, move.x) : this.aim
@@ -937,12 +1115,23 @@ export class Game {
     if (e.cd > 0 || d > 565) return
     const dir = angle(e, p)
     if (k === 1 || k === 8) {
+      if (e.elite && this.campus === 0) this.zone('serve', e, 18, 0.7, 35, e, dir)
       this.zone('rush', e, e.boss ? 49 : 23, 0.75, e.boss ? 34 : 19, e, dir)
       e.stun = 0.75
       e.cd = e.boss ? 3.9 : 4.7
       if (k === 8 && e.second) this.zone('fire', p, 105, 1, 37, e)
     } else if (k === 3) {
-      this.shot('enemy', e, dir, 18, 184, 1, 3.2, 0, true)
+      const n = e.elite ? 2 : this.wave >= 7 ? 1 : 0
+      for (let i = -n; i <= n; i++)
+        this.zone(
+          this.campus === 1 ? 'chalk' : 'volley',
+          e,
+          10,
+          0.52,
+          22 + this.wave * 0.9,
+          e,
+          dir + i * 0.26,
+        )
       e.cd = 2.5
     } else if (k === 4 && d < 86) {
       this.zone('blast', e, 98, 0.86, 39, e)
@@ -995,6 +1184,69 @@ export class Game {
           }
         a.cd = 0.45
       }
+
+      if (a.type === 'lunch') {
+        const diner = this.party.find((g) => g.alive && dist(g.player, a) <= a.r + 10)
+        if (diner) {
+          for (const g of this.party)
+            if (g.alive) {
+              g.build.heal(24)
+              g.meter = 0
+            }
+          this.collectDrop({ ...pos(a), coins: 4, xp: 4 })
+          diner.fx('text', diner.player, '#70ffc9', 23, '全队加餐', 0.72)
+          diner.sound.push('pickup')
+          this.areas.splice(i, 1)
+          continue
+        }
+        if (a.life <= 0 && this.campus === 2)
+          for (const g of this.party) if (g.alive) g.meter = Math.min(2, g.meter + 1)
+      }
+      if (a.life <= 0) {
+        if (a.type === 'serve' || a.type === 'chalk' || a.type === 'volley') {
+          const red = a.type === 'serve'
+          const speed = red ? 335 : 203 + this.wave * 3.7
+          this.shot(
+            red ? 'redball' : a.type === 'chalk' ? 'chalkShot' : 'enemy',
+            a,
+            a.dir,
+            a.power,
+            speed,
+            1,
+            6,
+            0,
+            true,
+          )
+          if (red && this.wave >= 6)
+            for (const side of [-1, 1])
+              this.shot('enemy', a, a.dir + side * 0.36, a.power * 0.67, 240, 1, 5, 0, true)
+        }
+        if (a.type === 'scan' || a.type === 'pipe') {
+          this.fx(
+            'line',
+            a.type === 'pipe' ? a : at(a, a.dir, -1200),
+            a.type === 'pipe' ? '#54eaff' : '#ff376b',
+            a.r * 1.3,
+            '',
+            0.22,
+            at(a, a.dir, a.length ?? 1200),
+          )
+          let caught = false
+          for (const g of this.party) {
+            if (!g.alive || g.invincible > 0 || laneDistance(a, g.player) > a.r + 11) continue
+            const covered =
+              a.length !== undefined &&
+              (g.player.x - a.x) * Math.cos(a.dir) + (g.player.y - a.y) * Math.sin(a.dir) > a.length
+            if (!covered) {
+              g.hitPlayer(a.power)
+              caught = true
+            }
+          }
+          if (caught && a.type === 'scan' && this.enemies.length < 130)
+            this.spawn(7, undefined, this.wave > 2)
+        }
+      }
+
       if (a.life > 0) continue
       if (a.type === 'rush' && owner) {
         owner.charge = 0.39
@@ -1088,10 +1340,10 @@ export class Game {
         Object.assign(q, stepPosition(q, this.campus, way, e.speed * dt, e.r))
       }
       Object.assign(e, q)
-      if (e.stun <= 0 && e.hurt <= 0)
+      if (e.stun <= 0 && (e.hurt <= 0 || e.elite || e.boss))
         for (const g of this.party)
           if (g.alive && dist(e, g.player) < e.r + 13) {
-            g.hitPlayer((e.boss ? 37 : e.elite ? 30 : e.kind === 2 ? 24 : 14) + this.wave * 0.34)
+            g.hitPlayer((e.boss ? 37 : e.elite ? 30 : e.kind === 2 ? 24 : 14) + this.wave * 0.65)
             if (!e.boss) {
               e.vx = -Math.cos(e.dir) * 480
               e.vy = -Math.sin(e.dir) * 480
@@ -1110,10 +1362,20 @@ export class Game {
         continue
       }
       this.collectDrop(d)
+      if (this.pickupSound <= 0) {
+        this.sound.push('pickup')
+        this.pickupSound = 0.18
+      }
       this.drops.splice(i, 1)
     }
   }
   private timers(dt: number) {
+    this.returnPose = Math.max(0, this.returnPose - dt)
+    this.hitSound -= dt
+    this.pickupSound -= dt
+    this.relay = Math.max(0, this.relay - dt)
+    this.impact = Math.max(0, this.impact - dt)
+    this.exposed = Math.max(0, this.exposed - dt)
     this.elapsed += dt
     this.waveTime += dt
     this.drainBudget = Math.min(4, this.drainBudget + dt * 4)

@@ -38,6 +38,23 @@ function party(count = 2, hero = 'ranger') {
   }
   return { hall, players, room, code, client, begin }
 }
+test('跨队员反击同一颗球仅生效一次，接力同步到队友且不能无限触发', () => {
+  const { players, hall, room, begin } = party()
+  begin()
+  const [host, friend] = room.games
+  friend['shot']('redball', { x: -100, y: 0 }, 0, 30, 335, 1, 5, 0, true)
+  players[0].emit('dash', { run: room.run })
+  assert.equal(host.counters, 1)
+  assert.equal(friend.counterTarget, undefined)
+  hall.tick(start + 34)
+  const msg = players[1].messages.at(-1)!
+  assert.ok(msg.type === 'state' && msg.state.relay > 2.9)
+  assert.ok(msg.shots.some((s) => s.type === 'counter'))
+  assert.ok(!msg.shots.some((s) => s.type === 'redball'))
+  players[1].emit('dash', { run: room.run })
+  players[1].emit('dash', { run: room.run })
+  assert.deepEqual([friend.assists, friend.counters, host.relay, friend.relay], [1, 0, 0, 0])
+})
 test('六位房号，拒绝冒名、第五人、未准备或非房主开局，房主离开后移交', () => {
   const { room, players, client, code } = party(4)
   assert.match(code, /^[0-9]{6}$/)
