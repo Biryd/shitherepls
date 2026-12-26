@@ -19,8 +19,8 @@
 
 ## 自动部署
 
-推送到 `main` 后，[GitHub Actions](https://github.com/Biryd/shitherepls/actions/workflows/deploy.yml) 会安装依赖、检查类型并打包游戏。构建成功后，工作流把 `index.html`、`style.css` 和 `game.js` 发布到 [游戏首页](http://43.139.120.42/)，再逐一核对线上文件。其他分支不会部署。
+服务器每分钟检查一次 `main`，有新提交时自动安装依赖、检查类型并打包游戏。构建成功后，Caddy 通过 [游戏首页](http://43.139.120.42/) 提供 `index.html`、`style.css` 和 `game.js`。构建失败会保留上一版，下次检查时重试。连续推送时部署检查时的最新提交。
 
-如需重试，在 Actions 中选择 **Build and deploy game**，点击 **Run workflow** 并选择 `main`。如需回滚，在 `main` 上撤销导致问题的提交并推送。
+可在服务器运行 `journalctl -u second-game-update.service -n 40` 查看日志，运行 `systemctl start second-game-update.service` 立即检查。回滚时在 `main` 上撤销导致问题的提交并推送。
 
-服务器使用独立的 Caddy 服务和受限的 `game-publisher` 账号。首次配置用到的脚本位于 `deploy/`，日常发布无需登录服务器。部署密钥和主机公钥记录分别保存在仓库的 `DEPLOY_SSH_KEY` 和 `DEPLOY_KNOWN_HOSTS` 两个 Actions Secrets 中。
+服务器上的 `game-sync` 账号通过 GitHub 只读部署密钥拉取代码，`game-publisher` 账号负责构建并切换线上目录。仓库的 `deploy/` 保存了服务器脚本和定时器配置。日常推送只更新游戏，如需调整部署脚本，须由服务器管理员单独安装变更。

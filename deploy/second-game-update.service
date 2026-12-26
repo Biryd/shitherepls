@@ -1,0 +1,18 @@
+[Unit]
+Description=Fetch main, build and publish Second Game
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+TimeoutStartSec=5min
+User=game-publisher
+ExecStartPre=+/usr/sbin/runuser -u game-sync -- /bin/bash /usr/local/lib/second-game/fetch.sh
+ExecStart=/bin/bash /usr/local/lib/second-game/publish.sh
+ProtectSystem=strict
+ReadWritePaths=/var/lib/second-game-build /var/www/second-game
+ProtectHome=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+MemoryMax=768M
