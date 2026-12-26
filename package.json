@@ -2,8 +2,9 @@
   "name": "survival-demo",
   "private": true,
   "scripts": {
-    "build": "tsc --noEmit && esbuild main.ts --bundle --minify --target=es2020 --outfile=game.js",
-    "dev": "esbuild main.ts --bundle --outfile=game.js --watch"
+    "build": "tsc --noEmit && npm run bundle -- --minify",
+    "bundle": "esbuild main.ts --bundle --target=es2020 --loader:.webp=dataurl --loader:.wav=dataurl --loader:.woff2=dataurl --loader:.txt=text --outfile=game.js",
+    "dev": "npm run bundle -- --watch"
   },
   "dependencies": {
     "pixi.js": "8.24.0"

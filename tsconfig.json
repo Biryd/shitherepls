@@ -6,5 +6,5 @@
     "strict": true,
     "skipLibCheck": true
   },
-  "include": ["main.ts"]
+  "include": ["*.ts"]
 }

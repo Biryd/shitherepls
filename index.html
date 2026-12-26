@@ -2,42 +2,83 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>小小幸存者</title>
   <link rel="stylesheet" href="./style.css">
 </head>
-<body>
-  <header>
+<body class="in-lobby">
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="spark" viewBox="0 0 12 12"><path d="M5 0h2v3h2v2h3v2H9v2H7v3H5V9H3V7H0V5h3V3h2z"/></symbol>
+    <symbol id="wave" viewBox="0 0 20 20"><path d="M1 8h2v4H1zm4-4h2v12H5zm4-3h2v18H9zm4 5h2v8h-2zm4 2h2v4h-2z"/></symbol>
+    <symbol id="round" viewBox="0 0 20 20"><path d="M4 12 14 2h4v4L8 16zM3 8l5-5 1 1-5 5zm8 8 5-5 1 1-5 5zm-9-2 4 4-2 2-4-4z"/></symbol>
+    <symbol id="play" viewBox="0 0 16 16"><path d="M2 1h3v2h3v2h3v2h3v3h-3v2H8v2H5v2H2z"/></symbol>
+  </svg>
+
+  <header id="hud">
     <div class="health">
-      <svg viewBox="0 0 24 24" fill="#ff5364" aria-label="生命">
-        <path d="M2 5h3V3h5v2h4V3h5v2h3v9h-3v3h-3v3h-3v2h-2v-2H8v-3H5v-3H2z"/>
-        <path fill="#ffb5a8" d="M5 6h4v2H7v3H5z"/>
-      </svg>
-      <span id="hp">5 / 5</span>
+      <svg viewBox="0 0 24 24" fill="#fc304d" aria-label="生命"><path d="M2 5h3V3h5v2h4V3h5v2h3v9h-3v3h-3v3h-3v2h-2v-2H8v-3H5v-3H2z"/><path fill="#ffb8b1" d="M5 6h4v2H7v3H5z"/></svg>
+      <span id="hp">5/5</span>
     </div>
-    <div class="level"><span id="level">Lv.1</span><progress id="xp" value="0" max="4"></progress><small id="amount">0 / 4</small></div>
+    <div class="level"><span id="level">LV.1</span><progress id="xp" value="0" max="4"></progress></div>
     <time id="time">00:00</time>
     <div class="score">
-      <svg viewBox="0 0 24 24" fill="#ffcb63" aria-hidden="true">
-        <path id="blade" d="M3 2l5 1 10 11 2-2 2 2-3 3 4 4-2 2-4-4-3 3-2-2 2-2L3 7z"/>
-        <use href="#blade" transform="translate(24 0) scale(-1 1)"/>
-      </svg>
-      <small>击败</small><span id="kills">0</span>
+      <svg viewBox="0 0 24 24" fill="#ffe29a" aria-label="击败"><path id="blade" d="M3 2l5 1 10 11 2-2 2 2-3 3 4 4-2 2-4-4-3 3-2-2 2-2L3 7z"/><use href="#blade" transform="translate(24 0) scale(-1 1)"/></svg>
+      <span id="kills">0</span>
     </div>
+    <button id="pause" aria-label="暂停"><svg viewBox="0 0 16 16"><path d="M2 2h4v12H2zm8 0h4v12h-4z"/></svg></button>
   </header>
   <main id="arena">
     <div id="hint"><span>WASD 或方向键移动</span>　·　靠近 <i></i> 拾取经验</div>
+    <div id="talk" hidden></div>
+    <div id="woof" hidden>汪！</div>
   </main>
+
+  <section id="lobby" aria-label="角色选择">
+    <div id="decor" aria-hidden="true"></div>
+    <div class="menu">
+      <h1><svg><use href="#spark"/></svg><span>小小</span>幸存者<svg><use href="#spark"/></svg></h1>
+      <div class="subtitle">选择角色</div>
+      <div class="roster">
+        <button class="hero" aria-pressed="true" data-id="scholar">
+          <span class="number">01</span>
+          <span class="portrait"><img id="scholar" alt="" draggable="false"></span>
+          <strong>凡尔赛学霸</strong>
+          <span class="weapon"><svg><use href="#wave"/></svg>狗叫 · 范围声波</span>
+        </button>
+        <button class="hero" aria-pressed="false" data-id="ranger">
+          <span class="number">02</span>
+          <span class="portrait"><img id="ranger" alt="" draggable="false"></span>
+          <strong>蓝帽侠</strong>
+          <span class="weapon"><svg><use href="#round"/></svg>连射 · 最近目标</span>
+        </button>
+      </div>
+      <button class="primary" id="start" disabled><svg><use href="#play"/></svg>开始游戏</button>
+      <p class="key-guide"><kbd>←</kbd><kbd>→</kbd> 选择角色　<kbd>Enter</kbd> 开始</p>
+    </div>
+  </section>
+  <button id="audio" aria-label="关闭音效" aria-pressed="true">
+    <svg viewBox="0 0 20 20" aria-hidden="true">
+      <path d="M1 7h4V5h2V3h3v14H7v-2H5v-2H1z"/>
+      <path class="on" d="M12 6h2v2h1v4h-1v2h-2V6zm3-4h2v2h1v2h1v8h-1v2h-1v2h-2v-3h1v-2h1V7h-1V5h-1z"/>
+      <path class="off" d="M12 7h2v2h2V7h2v2h-2v2h2v2h-2v-2h-2v2h-2v-2h2V9h-2z"/>
+    </svg>
+  </button>
+
   <dialog id="upgrade">
-    <h2>升级！选择一项强化</h2>
-    <button><kbd>1</kbd>连射<small>每秒多射 0.5 发</small></button>
-    <button><kbd>2</kbd>穿透<small>每发多穿透 1 只怪</small></button>
-    <button><kbd>3</kbd>强健<small>生命上限 +1，回复 2 点</small></button>
+    <div class="eyebrow" id="upgrade-level"></div>
+    <h2>选择一项强化</h2>
+    <div id="options"></div>
+  </dialog>
+  <dialog id="paused">
+    <h2>游戏暂停</h2>
+    <button id="resume" class="primary">继续游戏</button>
+    <button id="restart-menu">返回选角</button>
   </dialog>
   <dialog id="over">
     <h2>本局结束</h2>
     <p id="result"></p>
-    <button id="retry">再来一局 <kbd>Enter</kbd></button>
+    <button id="retry" class="primary">再来一局</button>
+    <button id="change">更换角色</button>
   </dialog>
   <script src="./game.js"></script>
 </body>
