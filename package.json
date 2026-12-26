@@ -3,11 +3,11 @@
   "private": true,
   "scripts": {
     "test": "esbuild tests/game.test.ts --bundle --platform=node --loader:.webp=empty --outfile=node_modules/.cache/campus.test.cjs && node node_modules/.cache/campus.test.cjs",
-    "build": "tsc --noEmit && npm run bundle -- --minify && npm run build:server",
+    "build": "tsc --noEmit && npm run bundle -- --minify && npm run build:server && node tools/local-map.cjs",
     "build:server": "esbuild server.ts --bundle --platform=node --loader:.webp=empty --target=node24 --outfile=server.cjs",
     "dev:online": "npm run build && node server.cjs",
     "bundle": "esbuild main.ts --bundle --target=es2020 --loader:.webp=dataurl --loader:.wav=dataurl --loader:.woff2=dataurl --loader:.txt=text --outfile=game.js",
-    "dev": "npm run bundle -- --watch"
+    "dev": "node tools/local-map.cjs && npm run bundle -- --watch"
   },
   "dependencies": {
     "pixi.js": "8.24.0",

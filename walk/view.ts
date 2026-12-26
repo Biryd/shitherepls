@@ -1,82 +1,61 @@
 import { type Application, Container, Sprite, Texture, Graphics } from 'pixi.js'
-import overviewUrl from '../assets/meihua/overview.webp'
-import heightsUrl from '../assets/meihua/heights.webp'
-import { canvas, width, height } from './pixel'
+import { canvas } from './pixel'
 import { elevation, type Point } from './plan'
 import { student } from './student'
+import { camera, facing, north, project, tileSize, type View } from './projection'
+import { decode, loadMap, nearbyTiles } from './maps'
 
-const tileSize = 1080
-const columns = [3, 4, 4, 5, 6, 6]
-const clamp = (v: number, max: number) => Math.max(0, Math.min(max, v))
-async function decode(url: string) {
-  const image = new Image()
-  image.src = url
-  await image.decode()
-  return image
-}
 function sprite(source: HTMLImageElement | HTMLCanvasElement) {
   const texture = Texture.from(source, true)
   texture.source.scaleMode = 'nearest'
   return new Sprite(texture)
 }
-// esbuild resolves these imports at bundle time. Decode only the tiles near the camera.
-async function loadTile(row: number, col: number) {
-  const asset = await import('../assets/meihua/' + String(row) + col + '.webp')
-  const tile = sprite(await decode(asset.default))
-  tile.position.set(col * tileSize, row * tileSize)
-  return tile
-}
+
 function streaming(layer: Container, dirty: () => void) {
-  const cache = new Map<number, { tile?: Sprite }>()
+  type Entry = { tile?: Sprite }
+  const cache = new Map<string, Entry>()
+  let visible = new Set<string>()
   let last = ''
-  return (x: number, y: number, w: number, h: number) => {
-    const x0 = Math.floor((x - 50) / tileSize),
-      x1 = Math.floor((x + w + 50) / tileSize)
-    const y0 = Math.floor((y - 50) / tileSize),
-      y1 = Math.floor((y + h + 50) / tileSize)
-    const next = [x0, x1, y0, y1].join(',')
+  return (view: View, x: number, y: number, w: number, h: number) => {
+    const keys = nearbyTiles(view, x, y, w, h)
+    const next = keys.join(',')
     if (next === last) return
     last = next
-    for (const { tile } of cache.values()) if (tile) tile.visible = false
-    let count = 0
-    for (let row = Math.max(0, y0); row <= Math.min(5, y1); row++)
-      for (let col = Math.max(0, x0); col <= Math.min(columns[row] - 1, x1); col++) {
-        const id = row * 6 + col
-        count++
-        const record = cache.get(id)
-        if (record) {
-          cache.delete(id)
-          cache.set(id, record)
-          if (record.tile) record.tile.visible = true
-          continue
-        }
-        const entry: { tile?: Sprite } = {}
-        cache.set(id, entry)
-        loadTile(row, col)
-          .then((tile) => {
-            if (cache.get(id) !== entry) {
-              tile.destroy({ texture: true, textureSource: true })
-              return
-            }
-            entry.tile = layer.addChild(tile)
-            dirty()
-          })
-          .catch((error) => {
-            cache.delete(id)
-            console.warn('地图分块加载失败', id, error)
-          })
+    visible = new Set(keys)
+    for (const [id, entry] of cache) if (entry.tile) entry.tile.visible = visible.has(id)
+    for (const id of keys) {
+      const hit = cache.get(id)
+      if (hit) {
+        cache.delete(id)
+        cache.set(id, hit)
+        continue
       }
-    while (cache.size > Math.max(9, count)) {
-      const [key, record] = cache.entries().next().value!
+      const entry: Entry = {}
+      cache.set(id, entry)
+      decode(id)
+        .then((image) => {
+          // Fetches from an earlier camera may complete after another turn.
+          if (cache.get(id) !== entry) return
+          const tile = (entry.tile = layer.addChild(sprite(image)))
+          tile.position.set(Number(id.slice(-1)) * tileSize, Number(id.slice(-2, -1)) * tileSize)
+          tile.visible = visible.has(id)
+          if (tile.visible) dirty()
+        })
+        .catch((error) => {
+          if (cache.get(id) === entry) cache.delete(id)
+          console.warn('地图分块加载失败', id, error)
+        })
+    }
+    while (cache.size > Math.max(12, keys.length)) {
+      const [key, entry] = cache.entries().next().value!
       cache.delete(key)
-      record.tile?.destroy({ texture: true, textureSource: true })
+      entry.tile?.destroy({ texture: true, textureSource: true })
     }
   }
 }
 export async function createView(app: Application, view: HTMLCanvasElement) {
-  const [map, depth] = await Promise.all([
-    decode(overviewUrl),
-    decode(heightsUrl),
+  const [initial] = await Promise.all([
+    loadMap(north),
     app.init({
       canvas: view,
       background: '#356554',
@@ -87,18 +66,31 @@ export async function createView(app: Application, view: HTMLCanvasElement) {
       autoDensity: false,
     }),
   ])
-  const overview = canvas(width, height)
-  overview.drawImage(map, 0, 0)
-  const z = canvas(depth.width, depth.height)
-  z.drawImage(depth, 0, 0)
-  const heights = z.getImageData(0, 0, depth.width, depth.height).data
+
+  let current = initial
   const world = app.stage.addChild(new Container())
-  const base = world.addChild(sprite(overview.canvas))
-  base.scale.set(3)
+  const base = world.addChild(sprite(initial.overview))
+  base.scale.set(initial.scale)
+  // Keep the north-up atlas for map clicks and guide exports. The GPU only needs the active view.
+  let request = 0
+  async function switchTo(target: View) {
+    const ticket = ++request
+    if (current.view === target) return true
+    const map = target === north ? initial : await loadMap(target)
+    if (ticket !== request) return false
+    const previous = base.texture
+    current = map
+    base.texture = Texture.from(map.overview, true)
+    base.texture.source.scaleMode = 'nearest'
+    base.scale.set(map.scale)
+    previous.destroy(true)
+    dirty = true
+    return true
+  }
   let dirty = true
   const tiles = streaming(world.addChild(new Container()), () => (dirty = true))
   const shine = world.addChild(new Graphics())
-  const player = canvas(32, 44)
+  const player = canvas(32, 44, true)
   const avatar = world.addChild(sprite(player.canvas))
   avatar.anchor.set(0.5, 40 / 44)
   let scale = 1
@@ -118,38 +110,47 @@ export async function createView(app: Application, view: HTMLCanvasElement) {
       const x = (i % 2 ? -115 : -88) + (((i * 13) % 11) - 5)
       const y = (i % 2 ? -8 : -18) + (((i * 11) % 7) - 3)
       const length = Math.round(5 + 5 * Math.cos(a))
-      if (length > 2)
-        shine.rect(Math.round((x + 216) * 15 + Math.sin(a) * 5), Math.round((y + 400) * 9), length, 2)
+
+      const [u, v] = project(current.view, x, y)
+      if (length > 2) shine.rect(u + Math.round(Math.sin(a) * 5), v, length, 2)
     }
     shine.fill({ color: 0xe5ffed, alpha: 0.74 })
   }
-  function draw([x, y]: Point, dir: string, step: number, time: number) {
+  function draw([x, y]: Point, direction: Point, step: number, time: number) {
     dirty = false
+    const { view: heading, heights, stride } = current
     const floor = elevation(x, y)
-    const px = Math.round((x + 216) * 15),
-      py = Math.round((y + 400) * 9 - 12 * floor)
+    const [px, py] = project(heading, x, y, floor)
     const w = app.screen.width,
       h = app.screen.height
-    const left = Math.round(clamp(px - w / 2, width * 3 - w)),
-      top = Math.round(clamp(py - h * 0.66, height * 3 - h))
+    const { left, top } = camera(heading, px, py, w, h)
     world.position.set(-left, -top)
-    tiles(left, top, w, h)
-    shine.visible = left < 2160 && left + w > 1310 && top < 3650 && top + h > 3270
+    tiles(heading, left, top, w, h)
+    const [pondX, pondY] = project(heading, -102, -12)
+    shine.visible =
+      Math.abs(pondX - left - w / 2) < w / 2 + 380 && Math.abs(pondY - top - h / 2) < h / 2 + 230
     if (shine.visible) water(time)
-    // A roof or tree above the walk plane leaves a translucent player silhouette.
-    const zTop = (heights[4 * (Math.floor((py - 19) / 4) * depth.width + Math.floor(px / 4))] * 40) / 255
-    const hidden = zTop > floor + 2.5
+    const zTop = (heights[Math.floor((py - 19) / 4) * stride + Math.floor(px / 4)] * 40) / 255
     player.clearRect(0, 0, 32, 44)
-    student(player, 16, 40, dir, step, time, hidden)
+    student(player, 16, 40, facing(heading, direction), step, time, zTop > floor + 2.5)
     avatar.texture.source.update()
     avatar.position.set(px, py)
     app.render()
-    return [px / 3, py / 3] as Point
+    return {
+      px: px / current.scale,
+      py: py / current.scale,
+      overview: current.overview,
+      nearBottom: py - top > h * 0.82,
+    }
   }
   return {
-    overview: overview.canvas,
+    overview: initial.overview,
+    get heading() {
+      return current.view
+    },
     draw,
     resize,
+    switchTo,
     get dirty() {
       return dirty
     },

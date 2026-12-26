@@ -35,6 +35,8 @@ jobs:
             [[ -s "$file" && -f "$file" && ! -L "$file" ]]
             cp "$file" site/
           done
+          mkdir -p site/assets/meihua
+          cp assets/meihua/*.webp site/assets/meihua/
           sed -i "s|\./game.js\"|./game.js?v=${GITHUB_SHA:0:12}\"|g; s|\./style.css\"|./style.css?v=${GITHUB_SHA:0:12}\"|g" site/index.html
           grep -Fq "./game.js?v=${GITHUB_SHA:0:12}" site/index.html
           grep -Fq "./style.css?v=${GITHUB_SHA:0:12}" site/index.html
@@ -78,7 +80,7 @@ jobs:
           printf '%s\n' "$DEPLOY_SSH_KEY" > "$temp/key"
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$temp/known_hosts"
           unset DEPLOY_SSH_KEY DEPLOY_KNOWN_HOSTS
-          tar -C site -cf "$temp/site.tar" index.html game.js style.css server.cjs
+          tar -C site -cf "$temp/site.tar" index.html game.js style.css server.cjs assets/meihua
           digest=$(sha256sum "$temp/site.tar" | cut -d ' ' -f1)
           ssh -T -i "$temp/key" -o IdentitiesOnly=yes -o BatchMode=yes \
             -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$temp/known_hosts" \
@@ -87,7 +89,7 @@ jobs:
       - name: Verify public game against the build
         if: steps.head.outputs.current == 'true'
         run: |
-          for file in index.html style.css game.js; do
+          for file in index.html style.css game.js assets/meihua/{,e,s,w}overview.webp; do
             path="$file"
             if [[ "$file" == index.html ]]; then path=""; fi
             curl --fail --silent --show-error --max-time 20 --retry 3 --retry-all-errors \

@@ -24,9 +24,15 @@
     <div class="walkTop">
       <a class="walkBox" href="?" aria-label="返回游戏合集">‹ 合集</a>
       <div class="walkBox location"><i></i><span id="placeName">格致楼双塔</span></div>
+      <div id="walkCompass" class="walkBox" role="group" aria-label="旋转视角">
+        <button id="turnLeft" aria-label="向左转 90 度" title="左转 90° · Q"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M7 1v4h6v2h2v2h2v6h-2v2h-4v-3h3v-4h-2V8H7v4L1 6z"/></svg><kbd>Q</kbd></button>
+        <button id="resetView" aria-label="恢复朝北" title="恢复朝北 · N"><svg id="northNeedle" viewBox="0 0 12 18" aria-hidden="true"><path fill="#ffb33e" d="M6 0 11 10 6 8 1 10z"/><path fill="#a8c4d0" d="M6 18 11 10 6 12 1 10z"/></svg><span id="heading" aria-live="polite">北</span></button>
+        <button id="turnRight" aria-label="向右转 90 度" title="右转 90° · E"><kbd>E</kbd><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M7 1v4h6v2h2v2h2v6h-2v2h-4v-3h3v-4h-2V8H7v4L1 6z"/></svg></button>
+      </div>
     </div>
+    <output id="viewStatus" class="walkBox" hidden></output>
     <button id="openMap" class="walkBox" aria-label="全校地图" title="全校地图 · M">
-      <canvas width="148" height="106" id="radar"></canvas><b>北</b>
+      <canvas width="148" height="106" id="radar"></canvas><b id="radarNorth">北</b>
       <span>全校地图 <kbd>M</kbd></span>
     </button>
     <div id="walkZoom" class="walkBox">

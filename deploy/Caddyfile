@@ -8,6 +8,12 @@
 	handle @coop {
 		reverse_proxy 127.0.0.1:18765
 	}
+	@maps path_regexp maps ^/assets/meihua/[esw]?([0-5][0-9]|overview|heights)\.webp$
+	handle @maps {
+		root * /var/www/second-game/current
+		header Cache-Control "public, max-age=0, must-revalidate"
+		file_server
+	}
 
 	@game path / /index.html /game.js /style.css
 	handle @game {

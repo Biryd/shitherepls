@@ -15,7 +15,8 @@ args.add_argument('output', type=Path)
 args.add_argument('--camera', nargs=4, type=float, default=(-92, 127, 116, 76), metavar=('X','SOUTH','WIDTH','HEIGHT'))
 args.add_argument('--scale', type=int, default=12)
 args.add_argument('--samples', type=int, default=3)
-args.add_argument('--tiles',action='store_true',help='Bake the full 6 by 6 campus grid, skipping empty tiles')
+args.add_argument('--tiles',action='store_true',help='Bake gridded maps for the requested compass headings')
+args.add_argument('--views',default='n',help='One or more of n, e, s, w. Used with --tiles.')
 opts = args.parse_args(sys.argv[sys.argv.index('--')+1:])
 out = opts.output.resolve()
 out.parent.mkdir(parents=True, exist_ok=True)
@@ -23,7 +24,8 @@ cx, cy, w, h = opts.camera
 if opts.tiles:
     cx,cy,w,h=0,0,74,74
     opts.scale=15
-    scene_size=[3,4,4,5,6,6]
+    if not opts.views or any(i not in 'nesw' for i in opts.views):
+        args.error('Invalid compass heading')
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 scene.render.engine = 'CYCLES'
@@ -139,17 +141,37 @@ pos.format.color_mode='BW'
 pos.format.color_depth='8'
 pos.file_slots[0].save_as_render=False
 tree.links.new(scale.outputs[0],pos.inputs[0])
+def bake(heading):
+    turn = 'nesw'.index(heading)
+    cosine, sine = [(1,0),(0,1),(-1,0),(0,-1)][turn]
+    rows, cols = (5,10) if sine else (6,6)
+    cam.rotation_euler.z = -turn * math.pi / 2
+    jobs = []
+    for row in range(rows):
+        for col in range(cols):
+            if not turn and col >= [3,4,4,5,6,6][row]:
+                continue
+            u, v = (col+.5-cols/2)*72, (row+.5-rows/2)*120
+            x, y = cosine*u - sine*v, sine*u + cosine*v - 40
+            # The east fence follows a diagonal. Include the overpass, tall roofs and tree canopies.
+            if x - (60 if sine else 36) > 118 + .48*(y+(36 if sine else 60)) + (48 if turn == 3 else 0):
+                continue
+            tag = '' if not turn else heading
+            tile = f'{out.stem}{tag}{row}{col}'
+            dest = out.parent/(tile+'.png')
+            if dest.exists() and (out.parent/(tile+'-z0001.png')).exists():
+                continue
+            # Render the entrance first for quick visual alignment checks.
+            jobs.append((math.hypot(x+92,y-230),x,y,tile,dest))
+    for _,x,y,tile,dest in sorted(jobs):
+        cam.location = (x-600*sine,-y-600*cosine,450)
+        pos.file_slots[0].path=tile+'-z'
+        scene.render.filepath=str(dest)
+        bpy.ops.render.render(write_still=True)
+
 if opts.tiles:
     scene.render.use_persistent_data=True
-    for row in reversed(range(6)):
-        for col in [1,2,0,3,4,5]:
-            if col>=scene_size[row]:continue
-            tile=f'{out.stem}{row}{col}'
-            dest=out.parent/(tile+'.png')
-            if dest.exists() and (out.parent/(tile+'-z0001.png')).exists():continue
-            cam.location=(-180+72*col,340-120*row-600,450)
-            pos.file_slots[0].path=tile+'-z'
-            scene.render.filepath=str(dest)
-            bpy.ops.render.render(write_still=True)
+    for heading in opts.views:
+        bake(heading)
 else:
     bpy.ops.render.render(write_still=True)

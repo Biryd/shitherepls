@@ -837,11 +837,23 @@ body:not(.in-lobby) #arena{background:#071327}
 .walkBox{color:var(--paper);display:flex;align-items:center;justify-content:center;background:#19283df5;border:2px solid #ffdf94;box-shadow:0 0 0 3px var(--shadow),0 4px 0 3px #14213770,inset 0 -4px #0f192c;font-size:18px;text-shadow:0 2px #12152c}
 .walkTop>*{min-height:42px;padding:0 14px 3px;text-decoration:none}
 .walkTop a:hover{background:#365067}
+#walkCompass{padding:0;align-items:stretch}
+#walkCompass button{padding:0 10px 3px;gap:5px;min-width:42px}
+#walkCompass button:hover{background:#365067}
+#walkCompass kbd{font-size:13px}
+#walkCompass #resetView{border-inline:2px solid #56657c;color:#ffdb84;min-width:64px}
+#turnRight svg{transform:scaleX(-1)}
+#northNeedle{transition:transform .18s ease-out}
+#viewStatus{position:absolute;left:50%;top:28%;translate:-50%;padding:8px 16px 10px;pointer-events:none;white-space:nowrap;font-size:16px}
+@media(prefers-reduced-motion:reduce){#northNeedle{transition:none}}
 .location{color:#fff9df;gap:10px}
 .location i{width:10px;height:10px;transform:rotate(45deg);background:#ffcc56;box-shadow:inset -3px -3px #ef8334,2px 2px #0e142d}
 #openMap{position:absolute;top:var(--space);right:var(--right);flex-direction:column;padding:4px;font-size:16px;gap:4px}
 #radar{width:clamp(112px,12vw,158px);height:auto;image-rendering:auto}
 #openMap b{position:absolute;right:7px;top:7px;font-size:12px;background:var(--navy);padding:2px 4px;font-weight:400}
+#openMap[data-up=e] b{right:auto;left:7px;top:32%}
+#openMap[data-up=s] b{top:auto;bottom:32px}
+#openMap[data-up=w] b{top:32%}
 #walk kbd{font-size:.87em;border:1px solid #8b9eac;border-bottom-width:2px;background:#354458;padding:0 4px}
 #walkZoom{position:absolute;bottom:max(20px,env(safe-area-inset-bottom));right:var(--right)}
 #walkZoom button{width:45px;height:42px;padding-bottom:4px;font-size:27px}
@@ -876,6 +888,8 @@ body:not(.in-lobby) #arena{background:#071327}
 .mapSide a{color:inherit}
 @media(pointer:coarse),(max-width:680px){
  .walkKeys,#openMap kbd{display:none}
+ #walkCompass kbd{display:none}
+ #walkCompass button{min-height:38px}
  #walkStick{display:grid}
  #run{display:flex}
  #walkZoom{bottom:93px}
@@ -883,6 +897,10 @@ body:not(.in-lobby) #arena{background:#071327}
  .walkTop>*{padding:0 8px 2px;font-size:15px;min-height:36px}
  #radar{width:94px}
  #openMap{font-size:14px}
+}
+@media(max-width:640px){
+ #walkCompass{position:absolute;top:calc(100% + 12px);left:0}
+ .walkTop .location{font-size:14px;max-width:calc(100vw - 218px)}
 }
 @media(max-width:940px){
  .walkKeys{left:var(--left);translate:none}

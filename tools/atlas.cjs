@@ -3,10 +3,7 @@ const { createCanvas, loadImage } = require('@napi-rs/canvas')
 const fs = require('node:fs')
 const input = process.argv[2] || 'node_modules/.cache'
 const output = 'assets/meihua'
-const map = createCanvas(2160, 2160),
-  c = map.getContext('2d')
-const depth = createCanvas(1620, 1620),
-  d = depth.getContext('2d')
+const { views } = require('../walk/projection.ts')
 const X = (x) => Math.round(1080 + x * 5),
   Y = (y) => Math.round(1200 + y * 3)
 let seed = 938
@@ -14,27 +11,33 @@ function random() {
   seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
   return seed / 4294967296
 }
-function line(p, w, t, dash = []) {
-  c.beginPath()
-  for (const [x, y] of p) c.lineTo(X(x), Y(y))
-  c.setLineDash(dash)
-  c.lineWidth = w
-  c.strokeStyle = t
-  c.stroke()
-}
-function oval(x, y, w, h, t) {
-  c.fillStyle = t
-  c.beginPath()
-  c.ellipse(Math.round(x), Math.round(y), w, h, 0, 0, Math.PI * 2)
-  c.fill()
-}
-// Outside the model's perimeter, use a stylised tree belt and a distant shoreline.
-function setting() {
+// Reproject the exterior ground before compositing the new 3D camera pass.
+function setting(c, view) {
+  c.save()
+  c.translate(view.cols * 180, view.rows * 180)
+  c.transform(view.c, -view.s * 0.6, (view.s * 5) / 3, view.c, 0, 0)
+  c.translate(-1080, -1080)
+  function line(p, w, t, dash = []) {
+    c.beginPath()
+    for (const [x, y] of p) c.lineTo(X(x), Y(y))
+    c.setLineDash(dash)
+    c.lineWidth = w
+    c.strokeStyle = t
+    c.stroke()
+  }
+  function oval(x, y, w, h, t) {
+    c.fillStyle = t
+    c.beginPath()
+    c.ellipse(Math.round(x), Math.round(y), w, h, 0, 0, Math.PI * 2)
+    c.fill()
+  }
+  // Outside the model's perimeter, use a stylised tree belt and a distant shoreline.
+
   c.fillStyle = '#30705a'
-  c.fillRect(0, 0, 2160, 2160)
+  c.fillRect(-460, -8, 3080, 2176)
   const tones = ['#183e48', '#1e514e', '#286451', '#2c7751', '#478955', '#64a250', '#91b759', '#b4d265']
-  for (let i = 0; i < 8500; i++) {
-    const x = random() * 2200 - 20,
+  for (let i = 0; i < (view.s ? 11700 : 8500); i++) {
+    const x = random() * (view.s ? 3080 : 2200) - (view.s ? 460 : 20),
       y = random() * 2200 - 20
     if (x > 150 && x < 1080 + (y - 1200) * 0.78 && y > 470 && y < 2050) continue
     const r = 13 + random() * 21,
@@ -68,7 +71,8 @@ function setting() {
     [152, -26],
     [177, 89],
     [223, 160],
-    [230, -420],
+    [310, 183],
+    [310, -420],
   ]
   c.lineJoin = 'round'
   line(coast, 25, '#297059')
@@ -85,8 +89,8 @@ function setting() {
   line(coast, 24, '#93d7b0')
   line(coast, 12, '#b3e5bf')
   line(coast, 5, '#dff6c6')
-  for (let i = 0; i < 10500; i++) {
-    const x = 810 + random() * 1400,
+  for (let i = 0; i < (view.s ? 13800 : 10500); i++) {
+    const x = 810 + random() * (view.s ? 1840 : 1400),
       y = random() * 1680
     c.fillStyle = random() < 0.54 ? '#187a9229' : '#affac738'
     c.fillRect(x | 0, y | 0, (3 + random() * 23) | 0, (1 + random() * 2) | 0)
@@ -127,17 +131,17 @@ function setting() {
   )
   avenue(
     [
-      [-230, 320],
+      [-312, 320],
       [102, 315],
       [169, 322],
-      [230, 319],
+      [312, 316],
     ],
     68,
   )
   avenue(
     [
       [-118, -422],
-      [222, 292],
+      [252, 355],
     ],
     82,
   )
@@ -146,24 +150,45 @@ function setting() {
       c.fillStyle = '#eae5c9'
       c.fillRect(X(x), Y(318) - 32 + i * 6, 22, 3)
     }
+  c.restore()
 }
-async function run() {
-  setting()
+async function bake(view) {
+  const { prefix, rows, cols } = view
+  const map = createCanvas(cols * 360, rows * 360),
+    c = map.getContext('2d')
+  const depth = createCanvas(cols * 270, rows * 270),
+    d = depth.getContext('2d')
+  seed = 938
+  setting(c, view)
   d.fillStyle = '#000'
-  d.fillRect(0, 0, 1620, 1620)
-  for (let row = 0; row < 6; row++)
-    for (let col = 0; col < [3, 4, 4, 5, 6, 6][row]; col++) {
-      const id = String(row) + col
-      const im = await loadImage(output + '/' + id + '.webp')
+  d.fillRect(0, 0, depth.width, depth.height)
+  for (let row = 0; row < rows; row++)
+    for (let col = 0; col < cols; col++) {
+      const id = prefix + row + col
+      const file = output + '/' + id + '.webp'
+      if (!fs.existsSync(file)) continue
+      const im = await loadImage(file)
       c.drawImage(im, col * 360, row * 360, 360, 360)
       const z = await loadImage(input + '/zone' + id + '-z0001.png')
       d.drawImage(z, 15, 15, 1080, 1080, col * 270, row * 270, 270, 270)
     }
-  fs.writeFileSync(output + '/overview.webp', map.toBuffer('image/webp', 90))
-  fs.writeFileSync(output + '/heights.webp', depth.toBuffer('image/webp', 80))
-  const thumb = createCanvas(136, 117)
-  thumb.getContext('2d').drawImage(map, 510, 1750, 220, 189, 0, 0, 136, 117)
-  fs.writeFileSync('assets/zh1z.webp', thumb.toBuffer('image/webp', 95))
+  fs.writeFileSync(output + '/' + prefix + 'overview.webp', map.toBuffer('image/webp', 90))
+  fs.writeFileSync(output + '/' + prefix + 'heights.webp', depth.toBuffer('image/webp', 80))
+  if (!prefix) {
+    const thumb = createCanvas(136, 117)
+    thumb.getContext('2d').drawImage(map, 510, 1750, 220, 189, 0, 0, 136, 117)
+    fs.writeFileSync('assets/zh1z.webp', thumb.toBuffer('image/webp', 95))
+  }
+}
+async function run() {
+  const only = process.argv.slice(3)
+  for (const view of views) if (!only.length || only.includes(view.prefix || 'n')) await bake(view)
+  const ids = fs
+    .readdirSync(output)
+    .filter((name) => /^[esw]?\d\d\.webp$/.test(name))
+    .sort()
+    .map((name) => name.slice(0, -5))
+  fs.writeFileSync(output + '/tiles.json', JSON.stringify(ids) + '\n')
 }
 run().catch((e) => {
   console.error(e)

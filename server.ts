@@ -19,6 +19,13 @@ const server = createServer((req, res) => {
     return res.end(JSON.stringify({ release: release || 'dev' }))
   }
   const path = url === '/' ? '/index.html' : url || ''
+  if (!release && /^\/assets\/meihua\/[esw]?(?:[0-5][0-9]|overview|heights)\.webp$/.test(path)) {
+    res.setHeader('Content-Type','image/webp')
+    res.setHeader('Cache-Control','no-cache')
+    return createReadStream(path.slice(1))
+      .on('error', () => res.writeHead(404).end())
+      .pipe(res)
+  }
   if (!release && files.has(path)) {
     res.setHeader('Content-Type', files.get(path) + '; charset=utf-8')
     return createReadStream(path.slice(1))

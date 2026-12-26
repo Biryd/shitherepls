@@ -8,11 +8,13 @@
 
 从合集选择「一中漫游」，或在本地服务打开 `/?game=zh1z`。从格致楼双塔前出发，按 WASD 或方向键行走，按住 Shift 奔跑。手机上拖动摇杆，点「奔跑」切换速度。滚轮或右下角的加减按钮可缩放。
 
+按 **Q / E** 向左或向右旋转 90°，按 **N** 恢复朝北。手机上点左上角的转向箭头，点中间的指南针复位。指南针的金色端指向北方，旁边的字表示屏幕上方的方向。转动时保留人物位置、朝向和缩放。W 始终往屏幕上方走。小地图跟随视角，全校导览图固定朝北。
+
 按 M 或点右上角小地图打开全校地图。红点代表自己，悬停地名预览落点。点地图或地名即可前往，点「保存全图」可导出有 50 处编号和索引的 PNG。按 H 隐藏或恢复界面，按 P 或点右下角相机保存当前游戏画面。当前只开放室外，可以穿过双塔门洞、走上耕读园小桥和体育馆台阶。
 
 建筑、道路和地面通行数据取自 [zh1z-campus](https://github.com/revalue-o/zh1z-campus/tree/e09e8a3)（© 2026 Reeeeeconer，[MIT](assets/zh1z-license.txt)），另参考[珠海一中全景漫游](https://www.720yun.com/t/40vkcl2mrpw?scene_id=59632474)。地理数据来自 [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)，按 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 提供。模型含推估尺寸，校外林带、湖岸和道路为示意远景。南门花坛、格致楼题字与台阶、胜券广场钟面与横幅做了局部像素精修。
 
-Blender 离线渲染了 28 块正交视图。拼合后的范围是 6480 × 6480 像素，向东、向南、向上每米分别投影为 15、9、−12 像素。`walk/view.ts` 用 PixiJS 绘制可见区域和人物，按视野解码分块，以高度图判断遮挡。碰撞和地标见 `walk/plan.ts`，导览图见 `walk/guide.ts`。沿用合集的单文件打包，WebP 全部嵌入 `game.js`，运行时无需下载模型或安装 Blender。
+Blender 从四个方向分别渲染正交视图。南北向为 6480 × 6480 像素，东西向为 10800 × 5400 像素。相机坐标的水平、纵深和高度每米分别投影为 15、9、−12 像素。`walk/projection.ts` 定义镜头与世界坐标的变换，`walk/view.ts` 用 PixiJS 绘制可见区域和人物，按视野加载分块，以当前朝向的高度图判断遮挡。碰撞和地标见 `walk/plan.ts`，导览图见 `walk/guide.ts`。WebP 存在 `assets/meihua/`，仅进入漫游后按需读取。双击本地 HTML 时使用构建生成的 `campus-local.js`，该文件无需部署。
 
 ### 重制离线地图素材
 
@@ -22,7 +24,7 @@ Blender 离线渲染了 28 块正交视图。拼合后的范围是 6480 × 6480 
 git clone --no-checkout https://github.com/revalue-o/zh1z-campus.git node_modules/.cache/zh1z-reference
 git -C node_modules/.cache/zh1z-reference checkout e09e8a323b47cee8e4d93a631ca88bfd073ed64f
 node -e "const b=require('node:child_process').execFileSync('git',['-C','node_modules/.cache/zh1z-reference','show','map-8f7666945f833b8c:campus.glb.gz'],{maxBuffer:256*1024**2});require('node:fs').writeFileSync('node_modules/.cache/campus.glb',require('node:zlib').gunzipSync(b))"
-blender --background --factory-startup --python-exit-code 1 --python tools/render_campus.py -- node_modules/.cache/campus.glb node_modules/.cache/zone --tiles --samples 5
+blender --background --factory-startup --python-exit-code 1 --python tools/render_campus.py -- node_modules/.cache/campus.glb node_modules/.cache/zone --tiles --views nesw --samples 5
 npm install --prefix node_modules/.cache/map-tools @napi-rs/canvas@1.2.1
 $env:NODE_PATH = (Resolve-Path node_modules/.cache/map-tools/node_modules).Path
 node tools/paint-campus.cjs
@@ -32,7 +34,7 @@ npm test
 npm run build
 ```
 
-渲染脚本会跳过颜色和高度 PNG 都已存在的分块。更换模型或光照时请改用空的输出目录，并将目录作为参数传给 `paint-campus.cjs` 和 `atlas.cjs`。仅修改双塔和广场像素时，运行 `node tools/paint-campus.cjs node_modules/.cache 41 51` 再运行 `node tools/atlas.cjs` 即可更新分块、缩略图与高度图。
+渲染脚本会跳过颜色和高度 PNG 都已存在的分块。更换模型或光照时请改用空的输出目录，并将目录作为参数传给 `paint-campus.cjs` 和 `atlas.cjs`。单独重绘朝东地图时使用 `--views e`，再执行 `node tools/paint-campus.cjs node_modules/.cache e` 和 `node tools/atlas.cjs node_modules/.cache e`。北向分块沿用无前缀文件名，其他三个方向分别使用 e、s、w。修改完资源后重新构建离线包。
 
 ## 活到下课
 
@@ -134,7 +136,9 @@ npm run build
 
 推送或合并到 `main` 时，[GitHub Actions](https://github.com/Biryd/shitherepls/actions/workflows/deploy.yml) 会自动构建并发布到 [游戏首页](http://43.139.120.42/)。其他分支和未合并的 Pull Request 不会触发发布。若排队期间已有更新的提交，旧提交会跳过发布。
 
-构建任务使用 Node.js 24，依次运行 `npm ci`、`npm test` 和 `npm run build`。独立的发布任务只传输 `index.html`、`style.css`、`game.js` 和 `server.cjs`。服务器校验文件后切换版本，若本机首页或联机服务检查失败就恢复上一版本。工作流最后核对公网文件和 [联机版本](http://43.139.120.42/healthz)。
+构建任务使用 Node.js 24，依次运行 `npm ci`、`npm test` 和 `npm run build`。发布任务传输 `index.html`、`style.css`、`game.js`、`server.cjs` 以及 `assets/meihua/*.webp`。服务器校验文件后切换版本，若本机首页、地图或联机服务检查失败就恢复上一版本。工作流最后核对公网文件和 [联机版本](http://43.139.120.42/healthz)。
+
+**四方向版本首次上线前**，管理员需审核并更新服务器上已安装的 `deploy/Caddyfile` 和 `deploy/receive.sh`。旧版只接收四个文件，无法提供独立的地图资源。现有网关和房间服务无需重装。
 
 核对版本时，查看首页源代码中 `game.js?v=` 后的 12 位提交号。发布失败时，在 Actions 页面查看日志，选择 **Run workflow** 并指定 `main` 即可重新部署最新版本。回滚时在 `main` 上撤销导致问题的提交并推送。
 

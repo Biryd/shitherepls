@@ -1,6 +1,7 @@
 import { destination, districts, elevation, move, nearest, spawn, type Point } from './plan'
 import { X, Y, oval, width, height } from './pixel'
 import { createView } from './view'
+import { north, turn, worldDirection, type View } from './projection'
 import type { Application } from 'pixi.js'
 import licenseText from '../assets/zh1z-license.txt'
 import { campusGuide } from './guide'
@@ -93,7 +94,17 @@ export async function startWalk(app: Application) {
   byId('arcade').hidden = true
   byId('walk').hidden = false
   const view = getCanvas('campusView')
-  const scene = await createView(app, view)
+  const status = byId('viewStatus')
+  function say(text: string) {
+    status.textContent = text
+    status.hidden = !text
+  }
+  say('正在加载校园…')
+  const scene = await createView(app, view).catch((error) => {
+    say('校园地图加载失败，请刷新')
+    throw error
+  })
+  say('')
   const overview = scene.overview
   const radar = getCanvas('radar').getContext('2d')!
   const name = byId('placeName'),
@@ -102,7 +113,7 @@ export async function startWalk(app: Application) {
     keys = new Set<string>()
   let pointer: { id: number; x: number; y: number; dx: number; dy: number } | undefined
   let running = false,
-    dir = 'down',
+    dir: Point = [0, 1],
     step = 0
   const run = byId('run')
   run.onclick = () => {
@@ -115,10 +126,44 @@ export async function startWalk(app: Application) {
     stick.classList.remove('held')
   }
   const { atlas, show } = setupAtlas(overview, pos, release)
+  // Queue relative turns against the latest intent, even while the next image is in flight.
+  let desired: View = north,
+    version = 0,
+    angle = 0
+  let timer: number | undefined
+  async function rotate(by: number) {
+    const id = ++version
+    const target = (desired = by === 0 ? north : turn(desired, by))
+    window.clearTimeout(timer)
+    say('')
+    timer = window.setTimeout(() => say('正在切换到' + target.label + '向…'), 200)
+    try {
+      if (!(await scene.switchTo(target)) || id !== version) return
+      window.clearTimeout(timer)
+      say('')
+      const deg = (Math.atan2(-target.s, target.c) * 180) / Math.PI
+      angle += ((((deg - angle) % 360) + 540) % 360) - 180
+      byId('northNeedle').style.transform = 'rotate(' + angle + 'deg)'
+      byId('heading').textContent = target.label
+      byId('openMap').dataset.up = target.prefix
+      byId('campusView').setAttribute('aria-label', '校园步行视角，朝' + target.label)
+      if (!reduced.matches) view.animate([{ opacity: 0.8 }, { opacity: 1 }], { duration: 150 })
+    } catch (error) {
+      if (id !== version) return
+      desired = scene.heading
+      window.clearTimeout(timer)
+      say('视角加载失败，请再试一次')
+      timer = window.setTimeout(() => say(''), 2500)
+      console.warn('切换视角失败', error)
+    }
+  }
+  byId('turnLeft').onclick = () => void rotate(-1)
+  byId('turnRight').onclick = () => void rotate(1)
+  byId('resetView').onclick = () => void rotate(0)
   const capture = () => {
     // Read WebGL's default framebuffer in the same task as the draw.
     app.render()
-    download(view, '一中漫游 · ' + name.textContent)
+    download(view, '一中漫游 · ' + name.textContent + ' · 朝' + scene.heading.label)
   }
   byId('saveView').onclick = capture
   const zooms = [0.42, 0.59, 0.78, 1, 1.3, 1.65, 2, 2.6]
@@ -156,6 +201,9 @@ export async function startWalk(app: Application) {
     if (e.code === 'KeyH' && !e.repeat) byId('walk').classList.toggle('photo')
     if (e.code.startsWith('Arrow')) e.preventDefault()
     if (e.repeat) return
+    if (e.code === 'KeyQ') return void rotate(-1)
+    if (e.code === 'KeyE') return void rotate(1)
+    if (e.code === 'KeyN') return void rotate(0)
     if (['Equal', 'NumpadAdd'].includes(e.code)) zoom(1)
     if (['Minus', 'NumpadSubtract'].includes(e.code)) zoom(-1)
     keys.add(e.code)
@@ -200,17 +248,17 @@ export async function startWalk(app: Application) {
     const speed = running || keys.has('ShiftLeft') || keys.has('ShiftRight') ? 19 : 8.5
     const dist = speed * dt,
       ratio = dist / Math.hypot(dx, dy)
-    move(pos, dx * ratio, dy * ratio)
+    dir = worldDirection(scene.heading, dx, dy)
+    move(pos, dir[0] * ratio, dir[1] * ratio)
     step += dist * 1.7
-    dir = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'left' : 'right') : dy > 0 ? 'down' : 'up'
   }
   function draw(time: number) {
-    const [px, py] = scene.draw(pos, dir, step, time)
-    byId('walk').classList.toggle('nearBottom', (height - py) * 3 < view.height * 0.18)
+    const { px, py, nearBottom, overview } = scene.draw(pos, dir, step, time)
+    byId('walk').classList.toggle('nearBottom', nearBottom)
     const [place] = nearest(...pos)
     if (name.textContent !== place) name.textContent = place
-    const u = clamp(px - 300, width - 600),
-      v = clamp(py - 215, height - 430)
+    const u = clamp(px - 300, overview.width - 600),
+      v = clamp(py - 215, overview.height - 430)
     radar.drawImage(overview, u, v, 600, 430, 0, 0, 148, 106)
     const x = Math.round(((px - u) * 148) / 600),
       y = Math.round(((py - v) * 106) / 430)

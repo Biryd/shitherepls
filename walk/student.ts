@@ -63,7 +63,7 @@ export function student(
   const sideways = dir === 'left' || dir === 'right'
   c.save()
   c.translate(x, y)
-  if (hidden) c.globalAlpha = 0.57
+  if (hidden) c.globalAlpha = 0.73
   else oval(c, '#26244269', 1, 0, 8, 3)
   if (dir === 'left') c.scale(-1, 1)
   for (const j of [-1, 1]) {
@@ -125,8 +125,21 @@ export function student(
   if (hidden) {
     c.globalAlpha = 1
     c.globalCompositeOperation = 'source-atop'
-    rect(c, '#fff9dba8', -10, -27, 21, 30)
+    rect(c, '#ffdc805e', -10, -27, 21, 30)
     c.globalCompositeOperation = 'source-over'
+    // One dark pixel around the occluded silhouette keeps it readable on the bright gallery roofs.
+    const frame = c.getImageData(x - 12, y - 28, 25, 32)
+    const pixels = frame.data
+    const stride = frame.width * 4
+    for (let a = stride + 3; a < pixels.length - stride; a += 4) {
+      if (pixels[a] || Math.max(pixels[a - 4], pixels[a + 4], pixels[a - stride], pixels[a + stride]) < 128)
+        continue
+      pixels[a - 3] = 21
+      pixels[a - 2] = 26
+      pixels[a - 1] = 56
+      pixels[a] = 126
+    }
+    c.putImageData(frame, x - 12, y - 28)
   }
   const hy = -35 + Math.round(Math.sin(time * 3) * 1.4)
   for (let j = 0; j < 5; j++) {

@@ -1,6 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { guidePin } from '../walk/guide'
+import { camera, facing, north, project, tileSize, turn, views, worldDirection } from '../walk/projection'
+import { nearbyTiles } from '../walk/maps'
+import { existsSync } from 'node:fs'
 import { blocks, destination, elevation, free, move, places, spawn, type Point } from '../walk/plan'
 
 test('全校各落点均在室外，并能从双塔前步行抵达', () => {
@@ -63,4 +66,74 @@ test('导览图上的所有编号互不重叠', () => {
     for (let j = 0; j < i; j++)
       assert.ok(Math.hypot(pins[j][0] - x, pins[j][1] - y) >= 42, places[i][0] + ' / ' + places[j][0])
   })
+})
+
+test('从正北连续右转四次回到起点，反向旋转互为逆操作', () => {
+  let view: (typeof views)[number] = north
+  for (const [i, label] of [...'北东南西'].entries()) {
+    assert.equal(view.label, label)
+    assert.equal(turn(turn(view, 1), -1), view)
+    assert.equal(facing(view, [0, 1]), ['down', 'right', 'up', 'left'][i])
+    view = turn(view, 1)
+  }
+  assert.equal(view, north)
+  assert.equal(turn(north, -1).label, '西')
+  assert.deepEqual(
+    views.map((v) => project(v, -92, 239, 0)),
+    [
+      [1860, 5751],
+      [9585, 3528],
+      [4620, 729],
+      [1215, 1872],
+    ],
+  )
+})
+
+test('四个镜头下方向键和摇杆跟随屏幕，地面碰撞始终使用同一组世界坐标', () => {
+  for (const view of views) {
+    const [px, py] = project(view, ...spawn)
+    for (const [dx, dy] of [
+      [1, 0],
+      [-1, 0],
+      [0, -1],
+      [0, 1],
+      [1, -1],
+    ]) {
+      const [u, v] = worldDirection(view, dx, dy)
+      const next = project(view, spawn[0] + u, spawn[1] + v)
+      assert.deepEqual(next, [px + 15 * dx, py + 9 * dy])
+    }
+    const pos: Point = [...spawn]
+    // Walk geographically north through the gate, then back to the same flower bed.
+    const [u, v] = worldDirection(view, -view.s, -view.c)
+    move(pos, 43 * u, 43 * v)
+    assert.ok(Math.abs(pos[1] - 196) < 0.01)
+    move(pos, -80 * u, -80 * v)
+    assert.ok(pos[1] > 244 && pos[1] < 245)
+  }
+})
+
+test('所有地标的四面投影均在分块内，镜头缩放到极限时仍覆盖人物', () => {
+  for (const view of views) {
+    const files = new Set([view.prefix + 'overview', view.prefix + 'heights'])
+    for (const [place, x, y] of places) {
+      const [px, py] = project(view, x, y, elevation(x, y))
+      const id = view.prefix + Math.floor(py / tileSize) + Math.floor(px / tileSize)
+      for (const [w, h] of [
+        [390, 844],
+        [1280, 720],
+        [3780, 3240],
+      ]) {
+        const { left, top } = camera(view, px, py, w, h)
+        assert.ok(px >= left && px < left + w && py >= top && py < top + h, place)
+        assert.ok(
+          left >= 0 && top >= 0 && left + w <= view.cols * tileSize && top + h <= view.rows * tileSize,
+        )
+        const tiles = nearbyTiles(view, left, top, w, h)
+        assert.ok(tiles.includes(id), view.label + place + ' ' + id)
+        for (const tile of tiles) files.add(tile)
+      }
+    }
+    for (const file of files) assert.ok(existsSync('assets/meihua/' + file + '.webp'), file)
+  }
 })

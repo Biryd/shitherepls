@@ -3,11 +3,11 @@ export const X = (m: number) => Math.round((m + 216) * 5)
 export const Y = (m: number) => Math.round((m + 400) * 3)
 export const width = X(216),
   height = Y(320)
-export function canvas(w: number, h: number) {
+export function canvas(w: number, h: number, willReadFrequently = false) {
   const img = document.createElement('canvas')
   img.width = w
   img.height = h
-  const c = img.getContext('2d')!
+  const c = img.getContext('2d', { willReadFrequently })!
   c.imageSmoothingEnabled = false
   return c
 }
