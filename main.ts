@@ -1,4 +1,6 @@
 import { Application } from 'pixi.js'
+import { setupLandscape, rotating, phoneLandscape, enterLandscape } from './landscape'
+import { showArcade, isCampus } from './arcade'
 import { loadArt } from './sprites'
 import { loadMap } from './field'
 import { Game } from './game'
@@ -82,6 +84,7 @@ function pause() {
   }
 }
 function onKey(e: KeyboardEvent) {
+  if (rotating()) return
   if (e.altKey || e.metaKey || e.ctrlKey) return
   if (e.target instanceof HTMLInputElement && e.code !== 'Escape') return
   if (menus.key(e)) return
@@ -128,9 +131,35 @@ async function main() {
   license.id = 'font-license'
   license.textContent = fontLicense
   document.head.append(license)
+  setupLandscape(release)
+  if (!isCampus()) {
+    showArcade()
+    const link = document.querySelector<HTMLAnchorElement>('#games a[href="?game=campus"]')!
+    link.addEventListener('click', (e) => {
+      if (!document.body.classList.contains('mobile') || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)
+        return
+      e.preventDefault()
+      if (phoneLandscape()) void enterLandscape()
+      history.pushState({}, '', link.href)
+      window.addEventListener('popstate', () => location.reload(), { once: true })
+      void startCampus().catch(failed)
+    })
+    return
+  }
+  await startCampus()
+}
+async function startCampus() {
+  document.title = '活到下课 · So Many Shit'
+  document.body.classList.remove('in-arcade')
+  el('arcade').hidden = true
+  el('toArcade').onclick = () => {
+    const url = new URL(location.href)
+    url.search = url.hash = ''
+    location.assign(url)
+  }
   arena.style.setProperty('--court', 'url("' + court + '")')
   await Promise.all([
-    font.load().catch(() => {}),
+    document.fonts.load('20px GamePixel').catch(() => {}),
     loadArt(),
     loadMap(),
     app.init({ resizeTo: arena, backgroundAlpha: 0, antialias: false, roundPixels: true }),
@@ -189,6 +218,7 @@ async function main() {
   }
   app.canvas.onpointerdown = (e) => {
     if (!game || panel.open || pointer || e.button !== 0) return
+    if (e.pointerType === 'touch' && phoneLandscape() && e.clientX > innerWidth * 0.55) return
     app.canvas.setPointerCapture(e.pointerId)
     track(e)
   }
@@ -204,13 +234,13 @@ async function main() {
   app.ticker.add((ticker) => {
     if (!game) return
     if (online.game) {
-      if (panel.open) release()
+      if (panel.open || rotating()) release()
       online.render(move(), ticker.deltaMS / 1000)
       scene.draw(game)
       display(game)
       return
     }
-    if (panel.open) {
+    if (panel.open || rotating()) {
       release()
       return
     }
@@ -233,7 +263,8 @@ async function main() {
     }
   })
 }
-main().catch((e) => {
+function failed(e: unknown) {
   console.error(e)
   start.textContent = '加载失败，请刷新'
-})
+}
+main().catch(failed)

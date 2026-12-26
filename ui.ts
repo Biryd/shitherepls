@@ -103,7 +103,7 @@ export class Menus {
     return this.hero.price > 0 && !this.p.owned.includes(this.hero.id)
   }
   open(title: string, caption: string, back: () => void = close, wide = false) {
-    panel.classList.remove('market')
+    panel.classList.remove('market', 'report')
     this.onBack = back
 
     set('caption', caption)
@@ -414,9 +414,16 @@ export class Menus {
       })
     })
   }
+  report(id: string) {
+    panel.classList.add('report')
+    const avatar = node(content, 'img', '', 'reportHero')
+    avatar.src = portraits[id]
+    avatar.alt = heroes.find((h) => h.id === id)?.name ?? ''
+  }
   end(g: Game) {
     const r = g.result!
     this.open(g.win ? '成功下课！' : '本局结束', g.map.name + ' · ' + g.hero.name, this.home)
+    this.report(g.hero.id)
     tiles(['完成 ' + g.cleared + ' 波', clock(g.elapsed), g.kills + ' 击败'])
     row(g.build.title + ' Lv.' + g.build.main, '总伤害 ' + g.damageDone, '+' + r.earned + ' 校徽')
     if (r.newAwards.length) para('新成就 · ' + r.newAwards.join('　'))
@@ -434,6 +441,8 @@ export class Menus {
     const key = g.wave + '-' + g.elapsed
     const same = this.shopKey === key && panel.classList.contains('market')
     const scroll = same ? content.scrollTop : 0
+    const stockScroll = same ? (content.querySelector('.supply')?.scrollTop ?? 0) : 0
+    const upgradeScroll = same ? (content.querySelector('.upgrades')?.scrollTop ?? 0) : 0
     if (!same) {
       this.shopTab = 0
       this.slot = -1
@@ -521,7 +530,8 @@ export class Menus {
       ),
     )
     const grid = node(content, 'div', '', 'counter tab' + this.shopTab)
-    const left = node(grid, 'section', '', 'attr')
+    const upgrades = node(grid, 'div', '', 'upgrades')
+    const left = node(upgrades, 'section', '', 'attr')
     node(left, 'h3', '属性加点 · EXP')
     const amounts = b.summary()
     stats.forEach(([name, add, , limit, unit], i) => {
@@ -614,11 +624,12 @@ export class Menus {
         ready,
       )
     })
-    const gear = node(right, 'div', '', 'bar')
+    const equipment = node(upgrades, 'section', '', 'equipment')
+    const gear = node(equipment, 'div', '', 'bar')
     node(gear, 'h3', '装备 ' + b.gear.length + '/5 · 点选管理')
     const bonds = keys(tags).filter((k) => b.count(k) >= 2)
     node(gear, 'small', bonds.map((k) => k + ' ×' + b.count(k)).join('　') || '羁绊 2 / 4 / 6 件')
-    const slots = node(right, 'div', '', 'slots')
+    const slots = node(equipment, 'div', '', 'slots')
     for (let i = 0; i < 5; i++) {
       const slot = b.gear[i]
       const btn = button(
@@ -642,10 +653,10 @@ export class Menus {
     }
     const active = modifiers(b.gear)
     if (active.some(Boolean))
-      node(right, 'small', '反击 · ' + modNames.filter((_, i) => active[i]).join(' ＋ '), 'bond')
+      node(equipment, 'small', '反击 · ' + modNames.filter((_, i) => active[i]).join(' ＋ '), 'bond')
     const chosen = b.gear[this.slot]
     if (chosen) {
-      const tools = node(right, 'div', '', 'tools')
+      const tools = node(equipment, 'div', '', 'tools')
       button(
         tools,
         chosen.tier === 3 ? '传说满级' : '升级 ' + price(chosen) + ' 金',
@@ -663,7 +674,7 @@ export class Menus {
       button(tools, '出售 +' + worth(chosen) + ' 金', () => trade('sell', this.slot), '', ready)
     }
     for (const k of bonds)
-      node(right, 'small', k + ' · ' + tags[k].slice(0, Math.floor(b.count(k) / 2)).join('　'), 'bond')
+      node(equipment, 'small', k + ' · ' + tags[k].slice(0, Math.floor(b.count(k) / 2)).join('　'), 'bond')
     if (leave) action('退出房间', leave)
     const upcoming = ready ? '已准备，等待队友' : '下一波 · ' + waveLabel(g.wave + 1, g.campus)
     const status = node(foot, 'span', upcoming)
@@ -692,10 +703,12 @@ export class Menus {
       true,
     ).id = 'nextWave'
     content.scrollTop = scroll
+    right.scrollTop = stockScroll
+    upgrades.scrollTop = upgradeScroll
     if (this.slot >= 0 && chosen) {
-      const tools = right.querySelector('.tools')!
+      const tools = equipment.querySelector('.tools')!
       const overlap = tools.getBoundingClientRect().bottom - foot.getBoundingClientRect().top
-      if (overlap > 0) content.scrollTop += overlap + 7
+      if (overlap > 0) (upgrades.clientHeight ? upgrades : content).scrollTop += overlap + 7
     }
   }
   key(e: KeyboardEvent) {

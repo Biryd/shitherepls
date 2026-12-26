@@ -227,7 +227,7 @@ export class Multiplayer {
     store('seat20', '')
     clearTimeout(this.timer)
     clearInterval(this.ping)
-    if (location.search.includes('room=')) history.replaceState({}, '', location.pathname)
+    if (location.search.includes('room=')) history.replaceState({}, '', location.pathname + '?game=campus')
     this.reset()
   }
   private room(info: RoomInfo) {
@@ -449,6 +449,7 @@ export class Multiplayer {
       () => {},
       true,
     )
+    this.menus.report(mine.hero)
     for (const s of m.scores) {
       const r = node(body, 'div', '', 'row')
       const name = node(r, 'span', s.name + (s.id === this.id ? ' · 你' : ''))
