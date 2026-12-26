@@ -4,6 +4,36 @@
 
 手机推荐横屏。点「全屏横玩」会尝试全屏并锁定横向，若浏览器不支持，可以手动转动手机，或点「继续竖屏」。横屏时在左半屏拖动摇杆，右手点闪避或反击。旋转提示出现时单人战斗暂停，联机战斗继续。波间左栏买武器，右栏管装备和加点，可以分别上下滑动。
 
+## 一中漫游
+
+从合集选择「一中漫游」，或在本地服务打开 `/?game=zh1z`。从格致楼双塔前出发，按 WASD 或方向键行走，按住 Shift 奔跑。手机上拖动摇杆，点「奔跑」切换速度。滚轮或右下角的加减按钮可缩放。
+
+按 M 或点右上角小地图打开全校地图。红点代表自己，悬停地名预览落点。点地图或地名即可前往，点「保存全图」可导出有 50 处编号和索引的 PNG。按 H 隐藏或恢复界面，按 P 或点右下角相机保存当前游戏画面。当前只开放室外，可以穿过双塔门洞、走上耕读园小桥和体育馆台阶。
+
+建筑、道路和地面通行数据取自 [zh1z-campus](https://github.com/revalue-o/zh1z-campus/tree/e09e8a3)（© 2026 Reeeeeconer，[MIT](assets/zh1z-license.txt)），另参考[珠海一中全景漫游](https://www.720yun.com/t/40vkcl2mrpw?scene_id=59632474)。地理数据来自 [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)，按 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 提供。模型含推估尺寸，校外林带、湖岸和道路为示意远景。南门花坛、格致楼题字与台阶、胜券广场钟面与横幅做了局部像素精修。
+
+Blender 离线渲染了 28 块正交视图。拼合后的范围是 6480 × 6480 像素，向东、向南、向上每米分别投影为 15、9、−12 像素。`walk/view.ts` 用 PixiJS 绘制可见区域和人物，按视野解码分块，以高度图判断遮挡。碰撞和地标见 `walk/plan.ts`，导览图见 `walk/guide.ts`。沿用合集的单文件打包，WebP 全部嵌入 `game.js`，运行时无需下载模型或安装 Blender。
+
+### 重制离线地图素材
+
+普通开发和发布直接使用仓库内的素材。需要重烘焙时，准备 Blender 4.5、Node.js 和 Git。在项目根目录执行以下 PowerShell 命令。示例用 `node_modules/.cache` 作为临时目录，执行 `npm ci` 会清空该目录。
+
+```powershell
+git clone --no-checkout https://github.com/revalue-o/zh1z-campus.git node_modules/.cache/zh1z-reference
+git -C node_modules/.cache/zh1z-reference checkout e09e8a323b47cee8e4d93a631ca88bfd073ed64f
+node -e "const b=require('node:child_process').execFileSync('git',['-C','node_modules/.cache/zh1z-reference','show','map-8f7666945f833b8c:campus.glb.gz'],{maxBuffer:256*1024**2});require('node:fs').writeFileSync('node_modules/.cache/campus.glb',require('node:zlib').gunzipSync(b))"
+blender --background --factory-startup --python-exit-code 1 --python tools/render_campus.py -- node_modules/.cache/campus.glb node_modules/.cache/zone --tiles --samples 5
+npm install --prefix node_modules/.cache/map-tools @napi-rs/canvas@1.2.1
+$env:NODE_PATH = (Resolve-Path node_modules/.cache/map-tools/node_modules).Path
+node tools/paint-campus.cjs
+node tools/atlas.cjs
+node tools/ground.cjs
+npm test
+npm run build
+```
+
+渲染脚本会跳过颜色和高度 PNG 都已存在的分块。更换模型或光照时请改用空的输出目录，并将目录作为参数传给 `paint-campus.cjs` 和 `atlas.cjs`。仅修改双塔和广场像素时，运行 `node tools/paint-campus.cjs node_modules/.cache 41 51` 再运行 `node tools/atlas.cjs` 即可更新分块、缩略图与高度图。
+
 ## 活到下课
 
 [游戏合集](http://43.139.120.42/) · [直接进入活到下课](http://43.139.120.42/?game=campus) · [角色工坊 Skill](.agents/skills/campus-hero/SKILL.md)

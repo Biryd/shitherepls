@@ -1,7 +1,11 @@
 import campus from './assets/campus.webp'
+import zh1z from './assets/zh1z.webp'
 import { drawSkyline } from './skyline'
 
-const games = [{ id: 'campus', name: '活到下课', genre: '校园生存', players: '1–4 人', art: campus }]
+const games = [
+  { id: 'campus', name: '活到下课', genre: '校园生存', players: '1–4 人', art: campus },
+  { id: 'zh1z', name: '一中漫游', genre: '像素开放世界', players: '单人', art: zh1z },
+]
 export function isCampus() {
   const params = new URLSearchParams(location.search)
   return params.get('game') === 'campus' || !!params.get('room')

@@ -19,6 +19,34 @@
       <div class="arcadeKeys"><kbd>Enter</kbd> 进入游戏</div>
     </div>
   </section>
+  <section id="walk" hidden aria-label="一中漫游">
+    <canvas id="campusView" aria-label="校园步行视角"></canvas>
+    <div class="walkTop">
+      <a class="walkBox" href="?" aria-label="返回游戏合集">‹ 合集</a>
+      <div class="walkBox location"><i></i><span id="placeName">格致楼双塔</span></div>
+    </div>
+    <button id="openMap" class="walkBox" aria-label="全校地图" title="全校地图 · M">
+      <canvas width="148" height="106" id="radar"></canvas><b>北</b>
+      <span>全校地图 <kbd>M</kbd></span>
+    </button>
+    <div id="walkZoom" class="walkBox">
+      <button aria-label="缩小视野比例" title="缩小 · −">−</button>
+      <button aria-label="放大视野比例" title="放大 · +">+</button>
+      <button id="saveView" aria-label="保存画面" title="保存画面 · P"><svg viewBox="0 0 20 18" aria-hidden="true"><path fill-rule="evenodd" d="M6 1h8v2h4v2h2v10h-2v2H2v-2H0V5h2V3h4zm2 5v1H6v2H5v3h1v1h2v1h4v-1h2v-1h1V9h-1V7h-2V6zm0 3h1V8h2v1h1v2h-1v1H9v-1H8zM2 5v2h2V5z"/></svg></button>
+    </div>
+    <div class="walkBox walkKeys"><kbd>WASD</kbd> 移动　<kbd>Shift</kbd> 奔跑　滚轮缩放　<kbd>H</kbd> 隐藏界面</div>
+    <div id="walkStick" aria-hidden="true"><i></i></div>
+    <button class="walkBox" id="run" aria-pressed="false">奔跑</button>
+    <dialog id="atlas" aria-label="珠海一中全校地图">
+      <div id="mapSheet"><i id="you"></i></div>
+      <div class="mapSide">
+        <div class="mapTitle"><h2>珠海一中</h2><button id="saveGuide">保存全图</button><button id="closeMap" aria-label="关闭地图">×</button></div>
+        <div class="mapTip">选择地点或轻点地图前往</div>
+        <div id="destinations"></div>
+        <small>模型 <a href="https://github.com/revalue-o/zh1z-campus" target="_blank" rel="noopener">zh1z-campus © Reeeeeconer</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a></small>
+      </div>
+    </dialog>
+  </section>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
     <filter id="ice" color-interpolation-filters="sRGB">
       <feColorMatrix values=".18 .26 .05 0 0  .3 .58 .12 0 .03  .4 .75 .16 0 .10  0 0 0 1 0"/>

@@ -1,5 +1,6 @@
 import test from 'node:test'
 import './coop.test'
+import './walk.test'
 import assert from 'node:assert/strict'
 import { Game, stepPosition } from '../game'
 import { displayDrops, visibleDamage, graphics, presets } from '../graphics'

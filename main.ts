@@ -1,6 +1,7 @@
 import { Application } from 'pixi.js'
 import { setupLandscape, rotating, phoneLandscape, enterLandscape } from './landscape'
 import { showArcade, isCampus } from './arcade'
+import { startWalk } from './walk/explore'
 import { loadArt } from './sprites'
 import { loadMap } from './field'
 import { Game } from './game'
@@ -131,6 +132,10 @@ async function main() {
   license.id = 'font-license'
   license.textContent = fontLicense
   document.head.append(license)
+  if (!isCampus() && new URLSearchParams(location.search).get('game') === 'zh1z') {
+    await startWalk(app)
+    return
+  }
   setupLandscape(release)
   if (!isCampus()) {
     showArcade()
