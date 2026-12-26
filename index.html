@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>小小幸存者</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header>
+    <div class="health">
+      <svg viewBox="0 0 24 24" fill="#ff5364" aria-label="生命">
+        <path d="M2 5h3V3h5v2h4V3h5v2h3v9h-3v3h-3v3h-3v2h-2v-2H8v-3H5v-3H2z"/>
+        <path fill="#ffb5a8" d="M5 6h4v2H7v3H5z"/>
+      </svg>
+      <span id="hp">5 / 5</span>
+    </div>
+    <div class="level"><span id="level">Lv.1</span><progress id="xp" value="0" max="4"></progress><small id="amount">0 / 4</small></div>
+    <time id="time">00:00</time>
+    <div class="score">
+      <svg viewBox="0 0 24 24" fill="#ffcb63" aria-hidden="true">
+        <path id="blade" d="M3 2l5 1 10 11 2-2 2 2-3 3 4 4-2 2-4-4-3 3-2-2 2-2L3 7z"/>
+        <use href="#blade" transform="translate(24 0) scale(-1 1)"/>
+      </svg>
+      <small>击败</small><span id="kills">0</span>
+    </div>
+  </header>
+  <main id="arena">
+    <div id="hint"><span>WASD 或方向键移动</span>　·　靠近 <i></i> 拾取经验</div>
+  </main>
+  <dialog id="upgrade">
+    <h2>升级！选择一项强化</h2>
+    <button><kbd>1</kbd>连射<small>每秒多射 0.5 发</small></button>
+    <button><kbd>2</kbd>穿透<small>每发多穿透 1 只怪</small></button>
+    <button><kbd>3</kbd>强健<small>生命上限 +1，回复 2 点</small></button>
+  </dialog>
+  <dialog id="over">
+    <h2>本局结束</h2>
+    <p id="result"></p>
+    <button id="retry">再来一局 <kbd>Enter</kbd></button>
+  </dialog>
+  <script src="./game.js"></script>
+</body>
+</html>

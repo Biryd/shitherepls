@@ -1,0 +1,83 @@
+body {
+  margin: 0;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #101a30;
+  color: #f1f7ff;
+  font: bold 18px system-ui, "Microsoft YaHei", sans-serif;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+header, header div, button { display: flex; align-items: center; gap: 8px; }
+header { padding: 14px 2.5vw; gap: 2.5vw; border-bottom: 1px solid #30405c; }
+svg { width: 24px; }
+small { color: #b8c8e2; font-size: 14px; font-weight: 500; }
+time { position: absolute; left: 50%; transform: translateX(-50%); font-size: 24px; }
+.score { margin-left: auto; }
+.level { color: #58e9cf; font-size: 16px; }
+progress { appearance: none; height: 9px; width: 10vw; border: 0; border-radius: 6px; overflow: hidden; background: #30415e; }
+progress::-webkit-progress-bar { background: #30415e; }
+progress::-webkit-progress-value { background: #51edc1; }
+progress::-moz-progress-bar { background: #51edc1; }
+main {
+  position: relative;
+  flex: 1;
+  touch-action: none;
+  background:
+    radial-gradient(ellipse, transparent 20%, #080e2388),
+    linear-gradient(#839dd30c 1px, transparent 1px) center / 48px 48px,
+    linear-gradient(90deg, #839dd30c 1px, transparent 1px) center / 48px 48px,
+    #1d2c48;
+}
+canvas { position: absolute; inset: 0; }
+#hint {
+  position: absolute;
+  bottom: 4%;
+  width: 100%;
+  text-align: center;
+  color: #abbbd6;
+  font-size: 14px;
+  pointer-events: none;
+}
+i { display: inline-block; width: 9px; height: 9px; transform: rotate(45deg); background: #51edc1; }
+dialog {
+  box-sizing: border-box;
+  width: min(390px, 94vw);
+  padding: 22px;
+  border: 1px solid #475c80;
+  border-radius: 18px;
+  background: #15233e;
+  color: inherit;
+  text-align: center;
+}
+dialog::backdrop { background: #040d20ae; }
+h2 { font-size: 21px; margin: 0 0 18px; }
+button {
+  width: 100%;
+  background: #223759;
+  border: 1px solid #39537c;
+  border-radius: 10px;
+  padding: 13px;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+button + button { margin-top: 10px; }
+button:hover, button:focus-visible { background: #254763; outline: 2px solid #58e9cf; }
+kbd { border-radius: 5px; background: #101a30; padding: 3px 7px; color: #58e9cf; font-size: 14px; }
+button small { margin-left: auto; }
+#retry { justify-content: center; }
+#result { color: #b8c8e2; font-size: 16px; }
+@media (max-width: 750px) {
+  header { flex-wrap: wrap; font-size: 16px; padding: 8px 14px; gap: 5px; }
+  time { top: 8px; font-size: 18px; }
+  .level { order: 1; flex-basis: 100%; font-size: 13px; }
+  progress { flex: 1; }
+  #hint, small { font-size: 12px; }
+}
+@media (pointer: coarse) {
+  #hint span { display: none; }
+  #hint::before { content: "按住屏幕移动"; }
+}
