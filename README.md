@@ -19,10 +19,10 @@
 
 ## 自动部署
 
-服务器每分钟检查一次 `main`，有新提交时自动安装依赖、检查类型并打包游戏。构建成功后，Caddy 通过 [游戏首页](http://43.139.120.42/) 提供 `index.html`、`style.css` 和 `game.js`。构建失败会保留上一版，下次检查时重试。连续推送时部署检查时的最新提交。
+推送或合并到 `main` 时，[GitHub Actions](https://github.com/Biryd/shitherepls/actions/workflows/deploy.yml) 会自动构建并发布到 [游戏首页](http://43.139.120.42/)。其他分支和未合并的 Pull Request 不会触发发布。若排队期间已有更新的提交，旧提交会跳过发布。
 
-核对当前版本时，查看首页源代码中 `game.js?v=` 后的 12 位提交号，与 `git rev-parse --short=12 origin/main` 的输出比较。服务器独立运行，推送完成后可以关闭开发电脑。
+构建任务使用 Node.js 24，运行 `npm ci` 和 `npm run build`。独立的发布任务只传输 `index.html`、`style.css` 和 `game.js`。服务器校验文件后一次性切换版本，若本机 HTTP 校验失败就恢复旧版。工作流最后会核对公网文件。
 
-可在服务器运行 `journalctl -u second-game-update.service -n 40` 查看日志，运行 `systemctl start second-game-update.service` 立即检查。回滚时在 `main` 上撤销导致问题的提交并推送。
+核对版本时，查看首页源代码中 `game.js?v=` 后的 12 位提交号。发布失败时，在 Actions 页面查看日志，选择 **Run workflow** 并指定 `main` 即可重新部署最新版本。回滚时在 `main` 上撤销导致问题的提交并推送。
 
-服务器上的 `game-sync` 账号通过 GitHub 只读部署密钥拉取代码，`game-publisher` 账号负责构建并切换线上目录。仓库的 `deploy/` 保存了服务器脚本和定时器配置。日常推送只更新游戏，如需调整部署脚本，须由服务器管理员单独安装变更。
+仓库的 Actions Secrets 保存专用发布密钥 `DEPLOY_SSH_KEY` 和服务器主机公钥记录 `DEPLOY_KNOWN_HOSTS`。服务器用 `game-publisher` 账号执行受限的 [发布脚本](deploy/receive.sh)，由 Caddy 提供静态文件。变更接收脚本须由管理员单独安装到服务器，日常推送只更新游戏。
